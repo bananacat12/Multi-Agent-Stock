@@ -22,6 +22,24 @@ def _json(value: Any) -> str:
     return json.dumps(value or {}, ensure_ascii=True, default=str)
 
 
+def sanitize_task_output(output: Any) -> Any:
+    """Return a copy of task output without legacy/untrusted raw_output fields."""
+    if not isinstance(output, dict):
+        return output
+    cleaned = {k: v for k, v in output.items() if k != "raw_output"}
+    synthesis = cleaned.get("synthesis")
+    if isinstance(synthesis, dict) and "raw_output" in synthesis:
+        cleaned["synthesis"] = {k: v for k, v in synthesis.items() if k != "raw_output"}
+    return cleaned
+
+
+def sanitize_task_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Return a copy of a task record dict with its output sanitized for external reads."""
+    if "output" not in row:
+        return dict(row)
+    return {**row, "output": sanitize_task_output(row.get("output"))}
+
+
 def _truncate(content: str, limit: int = 1000) -> str:
     if len(content) <= limit:
         return content
@@ -120,7 +138,7 @@ def create_task(task: TaskRecord) -> None:
                 "trace_id": task.trace_id,
                 "status": task.status,
                 "input": _json(task.input),
-                "output": _json(task.output),
+                "output": _json(sanitize_task_output(task.output)),
                 "error": task.error,
             },
         )
@@ -135,7 +153,7 @@ def update_task(task_id: str, status: str, output: dict[str, Any] | None = None,
                    SET status=:status, output=CAST(:output AS JSONB), error=:error, updated_at=NOW()
                    WHERE task_id=:task_id"""
             ),
-            {"task_id": task_id, "status": status, "output": _json(output), "error": error},
+            {"task_id": task_id, "status": status, "output": _json(sanitize_task_output(output)), "error": error},
         )
 
 
@@ -158,7 +176,7 @@ def get_task(task_id: str) -> dict[str, Any] | None:
         "trace_id": row[2],
         "status": row[3],
         "input": row[4],
-        "output": row[5],
+        "output": sanitize_task_output(row[5]),
         "error": row[6],
         "created_at": row[7].isoformat(),
         "updated_at": row[8].isoformat(),

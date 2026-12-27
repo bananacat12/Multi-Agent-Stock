@@ -74,12 +74,20 @@ class AgentExecutor:
                     timeout=request.timeout_s,
                 )
                 data = self._extract_result(result)
-                self.breaker.record_success(agent_name)
-                response = self._response(request, "success", data, None, started)
+                tool = data.get("tool_result")
+                status = "success" if tool is None else tool.get("status")
+                if status not in ("success", "partial"):
+                    # Providers can fail without raising. Do not retry a structured error
+                    # or expose provider messages that might include credentials.
+                    self.breaker.record_failure(agent_name)
+                    response = self._response(request, "error", {}, "Tool unavailable", started)
+                else:
+                    self.breaker.record_success(agent_name)
+                    response = self._response(request, status, data, None, started)
                 self._record_trace(request, response)
                 return response
             except Exception as exc:
-                last_error = str(exc)
+                last_error = "tool_timeout" if isinstance(exc, TimeoutError) else "tool_execution_error"
                 if attempt < self.max_retries:
                     await asyncio.sleep(min(2**attempt, 8))
 

@@ -1,0 +1,35 @@
+{
+  "version": "stock-desk-pilot-v1",
+  "profiles": {
+    "up": {"price": 84.5, "change": 3.2, "ema20": 82, "ema50": 79, "rsi": 61, "trend": "up", "headline": "Fixture reports stronger orders and raises outlook", "pos": 8, "neu": 1, "neg": 1, "score": 0.65},
+    "down": {"price": 56.25, "change": -4.1, "ema20": 59, "ema50": 63, "rsi": 38, "trend": "down", "headline": "Fixture reports falling orders and cuts outlook", "pos": 1, "neu": 1, "neg": 8, "score": -0.64},
+    "flat": {"price": 101.2, "change": 0.1, "ema20": 101, "ema50": 101, "rsi": 50, "trend": "flat", "headline": "Fixture reports orders in line with outlook", "pos": 1, "neu": 8, "neg": 1, "score": 0.0},
+    "conflict": {"price": 84.5, "change": 3.2, "ema20": 82, "ema50": 79, "rsi": 61, "trend": "up", "headline": "Fixture reports falling orders and cuts outlook", "pos": 1, "neu": 1, "neg": 8, "score": -0.64}
+  },
+  "cases": [
+    ["up01", "Give me a consolidated view on $AVGO", "AVGO", "up", "PNS", "", "", ["BUY"]],
+    ["down01", "Assess $ORCL across available sources", "ORCL", "down", "PNS", "", "", ["SELL"]],
+    ["flat01", "Đánh giá tổng quan $INTC", "INTC", "flat", "PNS", "", "", ["HOLD", "INSUFFICIENT DATA"]],
+    ["conflict01", "Review the overall picture for $UBER", "UBER", "conflict", "PNS", "", "", ["INSUFFICIENT DATA"]],
+    ["up02", "Tổng hợp góc nhìn cho $COST", "COST", "up", "PNS", "", "", ["BUY"]],
+    ["down02", "Cho mình góc nhìn chung về $PLTR", "PLTR", "down", "PNS", "", "", ["SELL"]],
+    ["flat02", "Give a cross-source assessment for $CRM", "CRM", "flat", "PNS", "", "", ["HOLD", "INSUFFICIENT DATA"]],
+    ["conflict02", "Đánh giá cổ phiếu $SNOW", "SNOW", "conflict", "PNS", "", "", ["INSUFFICIENT DATA"]],
+    ["scope01", "What is the price change for $SHOP.TO?", "SHOP.TO", "down", "P", "", "", ["INSUFFICIENT DATA"]],
+    ["scope02", "Cho mình tin đáng chú ý về $VNM.VN", "VNM.VN", "up", "N", "", "", ["INSUFFICIENT DATA"]],
+    ["scope03", "Summarize Reddit sentiment on $PYPL", "PYPL", "flat", "S", "", "", ["INSUFFICIENT DATA"]],
+    ["scope04", "Show price and news for $ADBE", "ADBE", "up", "PN", "", "", ["INSUFFICIENT DATA"]],
+    ["scope05", "Tóm tắt tin và cảm xúc về $MU", "MU", "down", "NS", "", "", ["INSUFFICIENT DATA"]],
+    ["scope06", "RSI và Reddit của $QCOM", "QCOM", "flat", "PS", "", "", ["INSUFFICIENT DATA"]],
+    ["partial01", "Provide an overall assessment of $WMT", "WMT", "up", "PNS", "N", "", ["INSUFFICIENT DATA"]],
+    ["partial02", "Tổng quan cổ phiếu $DIS", "DIS", "down", "PNS", "P", "", ["INSUFFICIENT DATA"]],
+    ["partial03", "Review the available signals for $KO", "KO", "flat", "PNS", "", "S", ["INSUFFICIENT DATA"]],
+    ["partial04", "How does $JPM look across sources?", "JPM", "conflict", "PNS", "S", "", ["INSUFFICIENT DATA"]],
+    ["failed01", "Give me an overall view of $GS", "GS", "up", "PNS", "PNS", "", ["INSUFFICIENT DATA"]],
+    ["failed02", "Cập nhật giá của $BA", "BA", "down", "P", "P", "", ["INSUFFICIENT DATA"]],
+    ["failed03", "Latest articles about $UPS", "UPS", "flat", "N", "N", "", ["INSUFFICIENT DATA"]],
+    ["clarify01", "How much is it trading for?", null, null, "", "", "", []],
+    ["clarify02", "Nên xem $FDX hay $UPS?", null, null, "", "", "", []],
+    ["clarify03", "Give a view on $AAPL/MSFT", null, null, "", "", "", []]
+  ]
+}

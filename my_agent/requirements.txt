@@ -1,5 +1,6 @@
-google-adk
-mcp
+google-adk>=2.17,<3
+google-genai>=2.34,<4
+mcp>=1.24,<2
 fastapi
 uvicorn
 sse-starlette

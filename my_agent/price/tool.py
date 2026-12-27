@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 from typing import Any, Dict, Literal
 
@@ -32,13 +33,34 @@ def rsi(series: pd.Series, period: int = 14) -> pd.Series:
     return rsi_series
 
 
+# Preserve case: GBp (pence) must never be silently interpreted as GBP.
+SUPPORTED_CURRENCIES = frozenset(
+    "USD CAD VND EUR GBP HKD JPY AUD SGD CHF CNY KRW TWD INR THB NZD BRL MXN SEK NOK DKK ZAR".split()
+)
+
+
+def _currency(value: Any) -> str:
+    if not isinstance(value, str) or value not in SUPPORTED_CURRENCIES:
+        raise ValueError("Unverified quote currency")
+    return value
+
+
+def _yf_currency(ticker, symbol: str) -> str:
+    metadata = getattr(ticker, "history_metadata", None) or {}
+    if metadata.get("symbol", symbol) != symbol:
+        raise ValueError("Inconsistent quote symbol")
+    value = metadata.get("currency")
+    if not value:
+        value = (getattr(ticker, "fast_info", None) or {}).get("currency")
+    return _currency(value)
+
+
 @cached(cache=price_cache)
 def get_price(symbol: str, period: Period = "1mo", interval: Interval = "1d") -> Dict[str, Any]:
     clean_symbol = (symbol or "").strip().upper()
     if not clean_symbol or clean_symbol == "UNKNOWN":
         return model_to_dict(normalize_tool_result({"status": "error", "error_message": "Missing stock symbol."}))
 
-    av_error = None
     api_key = os.getenv("ALPHAVANTAGE_API_KEY")
     if api_key:
         try:
@@ -50,7 +72,16 @@ def get_price(symbol: str, period: Period = "1mo", interval: Interval = "1d") ->
             }, timeout=10)
             quote_resp.raise_for_status()
             quote = quote_resp.json().get("Global Quote", {})
-            if quote:
+            if quote and quote.get("01. symbol") == clean_symbol:
+                # GLOBAL_QUOTE has no reliable currency. Use only a matching OVERVIEW.
+                overview_resp = requests.get(AV_BASE, params={
+                    "function": "OVERVIEW", "symbol": clean_symbol, "apikey": api_key
+                }, timeout=10)
+                overview_resp.raise_for_status()
+                overview = overview_resp.json()
+                if overview.get("Symbol") != clean_symbol:
+                    raise ValueError("Unverified quote symbol")
+                currency = _currency(overview.get("Currency"))
                 # Lấy lịch sử để tính EMA/RSI
                 hist_resp = requests.get(AV_BASE, params={
                     "function": "TIME_SERIES_DAILY",
@@ -59,7 +90,10 @@ def get_price(symbol: str, period: Period = "1mo", interval: Interval = "1d") ->
                     "apikey": api_key
                 }, timeout=10)
                 hist_resp.raise_for_status()
-                hist_data = hist_resp.json().get("Time Series (Daily)", {})
+                history = hist_resp.json()
+                if history.get("Meta Data", {}).get("2. Symbol", clean_symbol) != clean_symbol:
+                    raise ValueError("Inconsistent history symbol")
+                hist_data = history.get("Time Series (Daily)", {})
                 if hist_data:
                     closes = [float(v["4. close"]) for v in list(hist_data.values())[:60]]
                     close = pd.Series(list(reversed(closes)), dtype=float)
@@ -73,10 +107,11 @@ def get_price(symbol: str, period: Period = "1mo", interval: Interval = "1d") ->
                     elif rsi14 < 30:
                         trend += " | Oversold RSI<30"
 
-                    price = float(quote.get("05. price", 0))
-                    prev = float(quote.get("08. previous close", price))
-                    change = float(quote.get("09. change", 0))
-                    change_pct = float(quote.get("10. change percent", "0%").replace("%", ""))
+                    price = float(quote["05. price"])
+                    change = float(quote["09. change"])
+                    change_pct = float(quote["10. change percent"].removesuffix("%"))
+                    if price <= 0 or not all(math.isfinite(x) for x in (price, change, change_pct)):
+                        raise ValueError("Invalid quote")
 
                     return model_to_dict(normalize_tool_result({
                         "status": "success",
@@ -85,7 +120,7 @@ def get_price(symbol: str, period: Period = "1mo", interval: Interval = "1d") ->
                             "snapshot": {
                                 "symbol": clean_symbol,
                                 "price": price,
-                                "currency": "USD",
+                                "currency": currency,
                                 "change": change,
                                 "change_percent": change_pct,
                                 "timestamp": quote.get("07. latest trading day", ""),
@@ -99,32 +134,28 @@ def get_price(symbol: str, period: Period = "1mo", interval: Interval = "1d") ->
                             "meta": {"period": period, "interval": interval, "rows": len(closes)},
                         },
                     }))
-                else:
-                    av_error = f"No historical data for {clean_symbol}."
-            else:
-                av_error = f"No quote data for {clean_symbol}."
-        except requests.exceptions.Timeout:
-            av_error = "Timeout fetching Alpha Vantage data."
-        except Exception as exc:
-            av_error = f"Alpha Vantage error: {exc}"
-    else:
-        av_error = "ALPHAVANTAGE_API_KEY not set."
+        except Exception:
+            # Error details can include a request URL with its API key.
+            pass
 
     # Fallback to yfinance if Alpha Vantage failed, returned empty, or key was missing
     try:
         ticker = yf.Ticker(clean_symbol)
         hist = ticker.history(period="3mo", interval="1d")
-        if hist.empty:
+        if len(hist) < 2:
             return model_to_dict(normalize_tool_result({
                 "status": "error",
-                "error_message": f"No data found for {clean_symbol} via yfinance (Alpha Vantage failed: {av_error})."
+                "error_message": "No quote history available."
             }))
 
+        currency = _yf_currency(ticker, clean_symbol)
         close_series = hist['Close'].tail(60)
         price = float(close_series.iloc[-1])
-        prev = float(close_series.iloc[-2]) if len(close_series) > 1 else price
+        prev = float(close_series.iloc[-2])
+        if not all(math.isfinite(x) and x > 0 for x in (price, prev)):
+            raise ValueError("Invalid close")
         change = price - prev
-        change_pct = (change / prev) * 100 if prev != 0 else 0.0
+        change_pct = (change / prev) * 100
         timestamp = close_series.index[-1].strftime("%Y-%m-%d")
 
         close = pd.Series(close_series.values, dtype=float)
@@ -145,7 +176,7 @@ def get_price(symbol: str, period: Period = "1mo", interval: Interval = "1d") ->
                 "snapshot": {
                     "symbol": clean_symbol,
                     "price": price,
-                    "currency": "USD",
+                    "currency": currency,
                     "change": change,
                     "change_percent": change_pct,
                     "timestamp": timestamp,
@@ -159,8 +190,8 @@ def get_price(symbol: str, period: Period = "1mo", interval: Interval = "1d") ->
                 "meta": {"period": period, "interval": interval, "rows": len(close_series)},
             },
         }))
-    except Exception as yf_exc:
+    except Exception:
         return model_to_dict(normalize_tool_result({
             "status": "error",
-            "error_message": f"yfinance error: {yf_exc} (Alpha Vantage failed: {av_error})"
+            "error_message": "Verified price unavailable."
         }))

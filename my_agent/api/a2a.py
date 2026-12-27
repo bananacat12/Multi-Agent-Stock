@@ -13,7 +13,13 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, HttpUrl
 
 from ..agent import handle_user_message_v2_async
-from ..memory.store import create_task, get_agent_traces, get_task
+from ..memory.store import (
+    create_task,
+    get_agent_traces,
+    get_task,
+    sanitize_task_output,
+    sanitize_task_row,
+)
 from ..orchestration.contracts import TaskRecord
 from ..security.auth import extract_bearer_token, is_auth_enabled, verify_api_key
 from ..security.rate_limit import RateLimitExceeded, check_rate_limit
@@ -94,7 +100,7 @@ def _message_text(message: A2AMessage) -> str:
 
 
 def _task_from_db(row: dict[str, Any], message: A2AMessage | None = None) -> A2ATask:
-    output = row.get("output") or {}
+    output = sanitize_task_output(row.get("output")) or {}
     input_payload = row.get("input") or {}
     msg = message or A2AMessage(role="user", parts=[{"type": "text", "text": input_payload.get("text", "")}])
     artifacts = []
@@ -122,7 +128,7 @@ def _send_push_notification(config: PushNotificationConfig | None, payload: dict
     if config.token:
         headers["Authorization"] = f"Bearer {config.token}"
     try:
-        requests.post(str(config.url), json=payload, headers=headers, timeout=10)
+        requests.post(str(config.url), json=sanitize_task_output(payload), headers=headers, timeout=10)
     except Exception:
         return
 
@@ -212,7 +218,7 @@ async def task_events(task_id: str) -> StreamingResponse:
                 return
             if row["status"] != last_status:
                 last_status = row["status"]
-                yield f"event: status\ndata: {json.dumps(row, default=str)}\n\n"
+                yield f"event: status\ndata: {json.dumps(sanitize_task_row(row), default=str)}\n\n"
             if row["status"] in {"completed", "failed", "partial"}:
                 return
             await asyncio.sleep(1)

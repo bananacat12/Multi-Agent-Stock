@@ -6,9 +6,9 @@ Live Demo: https://bananacat12.github.io/Mutli-Agent-Stock
 ![Stock Analysis Desk](./assets/screenshot.jpeg)
 
 ![Python](https://img.shields.io/badge/python-3.11-blue)
-![Tests](https://img.shields.io/badge/tests-passing-brightgreen)
+[Kiểm thử offline](eval/results.md) · [Workflow CI](.github/workflows/offline.yml)
 
-Hệ thống tư vấn chứng khoán dựa trên kiến trúc **Điều phối Định sẵn (Deterministic Orchestration)** và **Tổng hợp bằng LLM (LLM Synthesis)**. Thay vì sử dụng mô hình Multi-Agent tự do thuần túy (vốn dễ gặp lỗi và tốn chi phí), hệ thống áp dụng mô hình thiết kế tối ưu "Sweet Spot" kết hợp sự chính xác tuyệt đối của code định sẵn với khả năng lập luận của LLM.
+Stock Analysis Desk điều phối các nguồn giá, tin tức và cảm xúc theo câu hỏi. Có thể chạy bộ kiểm thử offline từ thư mục gốc mà không cần API key hoặc PostgreSQL. Xem [30 kịch bản và kết quả](eval/results.md).
 
 Demo URL: https://mutli-agent-stock.onrender.com
 
@@ -52,12 +52,11 @@ Hệ thống được thiết kế theo các nguyên tắc kiến trúc hiện �
 2. **Vai trò của các Sub-agents (Price, News, Sentiment) - Tool Wrappers bằng Code thuần**:
    - Các Sub-agents thực chất là các hàm bọc code thuần (Tool Wrappers) thực hiện các tác vụ chuyên biệt (truy vấn giá Alpha Vantage/yfinance, thu thập tin tức từ NewsAPI, phân tích Sentiment từ Reddit).
    - Chúng được thực thi hoàn toàn **song song** thông qua cơ chế bất đồng bộ `asyncio.gather()` của Python để tối ưu hóa hiệu năng.
-   - Việc sử dụng code thuần (thay vì LLM Agent tự tương tác với tool) giúp dữ liệu tài chính đầu ra chính xác 100% (tránh hoàn toàn hiện tượng **hallucination** - ảo giác của LLM), đồng thời giảm thiểu tối đa chi phí API và độ trễ (latency).
+   - Executor phân biệt nguồn trả lỗi, dữ liệu một phần và kết quả đầy đủ. Khi yêu cầu mơ hồ, ứng dụng hỏi lại mã thay vì gọi tool.
 
-3. **Tầng Tổng hợp (Synthesis Layer - LLM Synthesis)**:
-   - Chỉ có **duy nhất 1 cuộc gọi LLM** (sử dụng mô hình `gemini-2.5-flash` làm mặc định) ở bước cuối cùng của quy trình.
-   - LLM đóng vai trò như một **Portfolio Manager (Giám đốc Danh mục Đầu tư)**. Nhiệm vụ duy nhất của nó là nhận dữ liệu cấu trúc (JSON) đã được tổng hợp chính xác từ các sub-agent, phân tích tổng hợp thông tin và đưa ra khuyến nghị đầu tư cuối cùng (**BUY/HOLD/SELL**) kèm theo luận điểm phân tích chi tiết. Điều này giúp kiểm soát tốt chi phí và nâng cao chất lượng lập luận.
-
+3. **Tổng hợp kết quả**
+   - Trong workflow A2A, Gemini chọn verdict và thứ tự các nguồn bằng JSON. Ứng dụng xác thực tên nguồn, dựng nội dung từ tool và hiển thị ngày của báo giá. Kết quả vẫn phụ thuộc vào độ chính xác của dữ liệu nguồn và cách mô hình diễn giải chúng.
+   - Khi thiếu nguồn, thiếu key hoặc phản hồi sai cấu trúc, hệ thống hiển thị dữ liệu còn dùng được với verdict INSUFFICIENT DATA. Trạng thái tác vụ phản ánh việc thực thi tool. Các trường `synthesis.mode`, `synthesis.reason` và `synthesis.latency_ms` mô tả riêng bước tổng hợp.
 
 ## Tech Stack
 
@@ -160,9 +159,15 @@ postgresql+psycopg2://USER:PASSWORD@HOST:PORT/DATABASE
 
 ## Tests
 
-From the `my_agent` package directory:
+Chạy từ thư mục gốc với Python 3.12 và Node.js 20 trở lên.
 
 ```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r my_agent/requirements.txt
+.\.venv\Scripts\python.exe -m pip check
 .\.venv\Scripts\python.exe -m pytest -q
+node --test eval/web.test.cjs
+.\.venv\Scripts\python.exe -m eval.run --out reports/offline-v2.json
 ```
 
+Bộ đánh giá dùng dữ liệu mô phỏng. Xem [phạm vi và cách đọc chỉ số](eval/results.md). Bộ test MCP sử dụng FastMCP thuộc MCP SDK 1.x.

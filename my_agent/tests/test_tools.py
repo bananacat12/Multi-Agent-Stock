@@ -59,6 +59,7 @@ def test_price_tool_success_shape(monkeypatch):
         if func == "GLOBAL_QUOTE":
             return FakeResponse({
                 "Global Quote": {
+                    "01. symbol": "TSLA",
                     "05. price": "180.0",
                     "08. previous close": "175.0",
                     "09. change": "5.0",
@@ -66,6 +67,8 @@ def test_price_tool_success_shape(monkeypatch):
                     "07. latest trading day": "2026-05-26"
                 }
             })
+        elif func == "OVERVIEW":
+            return FakeResponse({"Symbol": "TSLA", "Currency": "CAD"})
         elif func == "TIME_SERIES_DAILY":
             time_series = {}
             for i in range(65):
@@ -82,6 +85,7 @@ def test_price_tool_success_shape(monkeypatch):
 
     assert result["status"] == "success"
     assert result["data"]["symbol"] == "TSLA"
+    assert result["data"]["snapshot"]["currency"] == "CAD"
     assert "rsi14" in result["data"]["technicals"]
 
 

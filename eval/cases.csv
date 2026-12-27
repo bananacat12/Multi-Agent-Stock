@@ -1,0 +1,31 @@
+id,question,ticker,tools,errors,degraded,model,status,mode,reason
+price1,price TSLA,TSLA,P,,,valid,completed,llm,
+price2,Giá cổ phiếu Apple,AAPL,P,,,bad_price,completed,fallback,invalid_response
+price3,RSI $NVDA,NVDA,P,,,bad_symbol,completed,fallback,invalid_response
+price4,Microsoft technical,MSFT,P,,,bad_date,completed,fallback,invalid_response
+price5,giá AMZN,AMZN,P,,,bad_unit,completed,fallback,invalid_response
+news1,news Apple,AAPL,N,,,valid,completed,llm,
+news2,Tin mới về TSLA,TSLA,N,,,no_key,completed,fallback,no_key
+news3,latest news for $MSFT,MSFT,N,,,empty,completed,fallback,empty_response
+news4,Google articles,GOOGL,N,,,exception,completed,fallback,provider_error
+news5,NFLX tin tức,NFLX,N,,,extra_source,completed,fallback,invalid_response
+multi1,Analyze TSLA,TSLA,PNS,,,valid,completed,llm,
+multi2,price and news for $AAPL,AAPL,PN,,,valid,completed,llm,
+multi3,Tin và cảm xúc NVIDIA,NVDA,NS,,,valid,completed,llm,
+multi4,Giá và Reddit META,META,PS,,,valid,completed,llm,
+multi5,Should I buy AMZN?,AMZN,PNS,,,duplicate,completed,fallback,invalid_response
+ambiguous1,price please,,,,,forbidden,failed,clarify,no_plan
+ambiguous2,$AAPL or $TSLA?,,,,,forbidden,failed,clarify,no_plan
+ambiguous3,So sánh Apple và Microsoft,,,,,forbidden,failed,clarify,no_plan
+ambiguous4,Nên mua cổ phiếu nào?,,,,,forbidden,failed,clarify,no_plan
+ambiguous5,latest news today,,,,,forbidden,failed,clarify,no_plan
+partial1,Analyze Tesla,TSLA,PNS,P,,forbidden,partial,fallback,incomplete_tools
+partial2,NVIDIA,NVDA,PNS,N,,forbidden,partial,fallback,incomplete_tools
+partial3,Amazon,AMZN,PNS,S,,forbidden,partial,fallback,incomplete_tools
+partial4,reddit MSFT,MSFT,S,,S,forbidden,partial,fallback,incomplete_tools
+partial5,news and price $META,META,PN,N,,forbidden,partial,fallback,incomplete_tools
+failed1,price $AAPL,AAPL,P,P,,forbidden,failed,abstain,no_evidence
+failed2,news Netflix,NFLX,N,N,,forbidden,failed,abstain,no_evidence
+failed3,Reddit Tesla,TSLA,S,S,,forbidden,failed,abstain,no_evidence
+failed4,Microsoft,MSFT,PNS,PNS,,forbidden,failed,abstain,no_evidence
+failed5,price and news $GOOGL,GOOGL,PN,PN,,forbidden,failed,abstain,no_evidence

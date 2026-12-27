@@ -32,12 +32,12 @@ def get_news(keyword: str, days: int = 3) -> dict:
         res = safe_get(url, params=params, timeout=10)
         res.raise_for_status()
         data = res.json()
-    except Exception as exc:
-        return model_to_dict(normalize_tool_result({"status": "error", "error_message": f"News API error: {exc}"}))
+    except Exception:
+        return model_to_dict(normalize_tool_result({"status": "error", "error_message": "News provider unavailable."}))
 
     if data.get("status") != "ok":
         return model_to_dict(
-            normalize_tool_result({"status": "error", "error_message": data.get("message", "Unknown NewsAPI error")})
+            normalize_tool_result({"status": "error", "error_message": "News request rejected."})
         )
 
     articles = [

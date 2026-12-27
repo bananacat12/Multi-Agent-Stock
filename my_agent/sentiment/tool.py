@@ -76,12 +76,13 @@ def _sentim_once(text: str, endpoint: str) -> Dict[str, Any]:
     headers = {"Accept": "application/json", "Content-Type": "application/json"}
     response = safe_post(url, json={"text": text}, headers=headers, timeout=SENTI_TIMEOUT)
     response.raise_for_status()
-    try:
-        payload = response.json()
-    except Exception:
-        payload = {}
-    result = payload.get("result", {}) or {}
-    return {"label": str(result.get("type", "neutral")), "score": float(result.get("polarity", 0.0))}
+    result = response.json().get("result")
+    if not isinstance(result, dict) or result.get("type") not in ("positive", "negative", "neutral"):
+        raise ValueError("Invalid sentiment label")
+    score = result.get("polarity")
+    if type(score) not in (int, float) or not -1 <= score <= 1:
+        raise ValueError("Invalid sentiment score")
+    return {"label": result["type"], "score": float(score)}
 
 
 def _sentim(text: str, endpoint: str) -> Dict[str, Any]:
@@ -186,9 +187,9 @@ def reddit_social_sentiment(
             result = _sentim(text, sentim_endpoint)
             results.append({"text": text, "label": result["label"], "score": result["score"]})
             consecutive_errors = 0
-        except Exception as exc:
-            errors.append(str(exc))
-            results.append({"text": text, "label": "neutral", "score": 0.0, "error": str(exc)})
+        except Exception:
+            errors.append("sentiment_provider_error")
+            results.append({"text": text, "label": "neutral", "score": 0.0, "error": "sentiment_provider_error"})
             consecutive_errors += 1
             if degraded_mode and consecutive_errors >= 3:
                 break

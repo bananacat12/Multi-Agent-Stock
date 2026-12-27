@@ -1,0 +1,30 @@
+name: Offline agent checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: my_agent/requirements.txt
+      - run: python -m pip install -r my_agent/requirements.txt
+      - run: python -m pip check
+      - run: python -m pytest -q
+      - run: node --test eval/web.test.cjs
+      - run: python -m eval.run --out reports/offline-v2.json
+        if: ${{ !cancelled() }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: stock-desk-offline-${{ matrix.python }}
+          path: reports/offline-v2.json
+          if-no-files-found: error

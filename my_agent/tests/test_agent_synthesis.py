@@ -20,12 +20,13 @@ def response(agent_name="price_agent"):
 @pytest.mark.asyncio
 async def test_summarize_results_uses_llm_when_api_key_exists(monkeypatch):
     class FakeModels:
-        def generate_content(self, model, contents):
+        def generate_content(self, model, contents, config):
+            assert config["response_mime_type"] == "application/json"
             assert model == "test-model"
             assert "Subagent results JSON" in contents
 
             class Result:
-                text = "Verdict: HOLD\nEvidence: price data available"
+                text = '{"verdict":"INSUFFICIENT DATA","evidence":["price_agent"]}'
 
             return Result()
 
@@ -40,7 +41,8 @@ async def test_summarize_results_uses_llm_when_api_key_exists(monkeypatch):
 
     reply = await _summarize_results("analyze TSLA", [response()])
 
-    assert reply.startswith("Verdict: HOLD")
+    assert reply.startswith("Verdict: INSUFFICIENT DATA\nEvidence:")
+    assert "TSLA: price=100 USD" in reply
 
 
 @pytest.mark.asyncio
