@@ -4,8 +4,11 @@ from uuid import uuid4
 
 if not os.environ.get("AGENT_API_KEY") or not os.environ.get("DB_URL"):
     raise RuntimeError("Staging requires authentication and an isolated database")
-if os.environ["DB_URL"].startswith("postgres://"):
-    os.environ["DB_URL"] = os.environ["DB_URL"].replace("postgres://", "postgresql://", 1)
+# Pin the driver already shipped in my_agent/requirements.txt across SQLAlchemy versions.
+scheme, sep, address = os.environ["DB_URL"].partition("://")
+if not sep or scheme not in {"postgres", "postgresql", "postgresql+psycopg", "postgresql+psycopg2"}:
+    raise RuntimeError("Staging requires PostgreSQL")
+os.environ["DB_URL"] = "postgresql+psycopg2://" + address
 if os.environ.get("RENDER_EXTERNAL_URL"):
     os.environ["A2A_PUBLIC_URL"] = os.environ["RENDER_EXTERNAL_URL"]
 
