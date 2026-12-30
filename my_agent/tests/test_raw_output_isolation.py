@@ -79,6 +79,8 @@ class _FakeJsonbDbEngine:
 
         now = datetime(2026, 12, 27, 12, 0, 0, tzinfo=timezone.utc)
         if sql.startswith("INSERT INTO tasks"):
+            if "ON CONFLICT (task_id) DO NOTHING" in sql and params["task_id"] in self.tasks:
+                return _FakeResult()
             self.tasks[params["task_id"]] = {
                 "task_id": params["task_id"],
                 "conversation_id": params["conversation_id"],
@@ -90,7 +92,7 @@ class _FakeJsonbDbEngine:
                 "created_at": now,
                 "updated_at": now,
             }
-            return _FakeResult()
+            return _FakeResult([(params["task_id"],)] if "RETURNING task_id" in sql else [])
 
         if sql.startswith("UPDATE tasks"):
             row = self.tasks[params["task_id"]]

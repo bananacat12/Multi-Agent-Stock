@@ -1,1 +1,2 @@
 staging_index/** -text
+eval/phase2_cases.json text eol=lf
