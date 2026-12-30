@@ -3,26 +3,34 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Multi-Agent Stock Analysis</title>
+  <title>Stock Analysis Desk — Multi-Agent Equity Research</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg: #050b18;
-      --bg-soft: #071426;
-      --panel: rgba(12, 25, 45, 0.68);
-      --panel-strong: rgba(17, 34, 59, 0.84);
-      --line: rgba(224, 184, 83, 0.24);
-      --line-soft: rgba(255, 255, 255, 0.1);
-      --text: #eef4ff;
-      --muted: #9fb0c9;
+      --bg: #050a14;
+      --surface: #0b1322;
+      --surface-2: #101b2e;
+      --surface-glass: rgba(13, 22, 39, 0.78);
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(224, 184, 83, 0.34);
+      --text: #f1f5f9;
+      --text-secondary: #cbd5e1;
+      --muted: #8b9bb4;
       --gold: #e0b853;
-      --gold-2: #ffd978;
-      --green: #4ade80;
+      --gold-2: #f7d674;
+      --green: #34d399;
+      --green-bg: rgba(52, 211, 153, 0.12);
+      --green-border: rgba(52, 211, 153, 0.32);
       --red: #fb7185;
+      --red-bg: rgba(251, 113, 133, 0.12);
+      --red-border: rgba(251, 113, 133, 0.32);
+      --amber: #fbbf24;
+      --amber-bg: rgba(251, 191, 36, 0.12);
+      --amber-border: rgba(251, 191, 36, 0.32);
       --blue: #60a5fa;
-      --shadow: 0 24px 80px rgba(0, 0, 0, 0.42);
+      --shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
     }
 
     * {
@@ -33,12 +41,13 @@
       min-height: 100vh;
       margin: 0;
       color: var(--text);
-      font-family: "Space Grotesk", sans-serif;
+      font-family: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
       background:
-        radial-gradient(circle at 18% 10%, rgba(224, 184, 83, 0.18), transparent 32rem),
-        radial-gradient(circle at 78% 4%, rgba(96, 165, 250, 0.14), transparent 30rem),
-        linear-gradient(135deg, #030712 0%, #071426 48%, #0b1428 100%);
+        radial-gradient(ellipse 65% 40% at 15% 0%, rgba(224, 184, 83, 0.12), transparent 60%),
+        radial-gradient(ellipse 55% 40% at 88% 0%, rgba(96, 165, 250, 0.1), transparent 60%),
+        linear-gradient(180deg, #040812 0%, #07101f 55%, #091326 100%);
       overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
     }
 
     body::before {
@@ -47,70 +56,70 @@
       inset: 0;
       pointer-events: none;
       background-image:
-        linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
-      background-size: 56px 56px;
-      mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.85), transparent);
+        linear-gradient(rgba(148, 163, 184, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.03) 1px, transparent 1px);
+      background-size: 48px 48px;
+      mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.75), transparent 85%);
     }
 
     .shell {
-      width: min(1180px, calc(100% - 32px));
+      position: relative;
+      width: min(1160px, calc(100% - 32px));
       margin: 0 auto;
-      padding: 34px 0 28px;
+      padding: 28px 0 40px;
     }
 
     header {
       display: flex;
       align-items: flex-end;
       justify-content: space-between;
-      gap: 24px;
-      padding: 18px 0 30px;
+      gap: 20px;
+      padding: 8px 0 24px;
     }
 
     .brand {
       display: grid;
-      gap: 10px;
+      gap: 8px;
     }
 
     .eyebrow {
       width: fit-content;
-      border: 1px solid var(--line);
+      border: 1px solid var(--border-strong);
       border-radius: 999px;
-      padding: 7px 12px;
+      padding: 5px 11px;
       color: var(--gold-2);
       background: rgba(224, 184, 83, 0.08);
       font-family: "IBM Plex Mono", monospace;
-      font-size: 12px;
-      letter-spacing: 0;
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
       text-transform: uppercase;
     }
 
     h1 {
       margin: 0;
-      max-width: 760px;
-      font-size: clamp(38px, 7vw, 82px);
-      line-height: 0.95;
-      letter-spacing: 0;
+      font-size: clamp(30px, 4.4vw, 48px);
+      line-height: 1.04;
+      letter-spacing: -0.02em;
     }
 
     .subtitle {
-      max-width: 720px;
+      max-width: 640px;
       margin: 0;
       color: var(--muted);
-      font-size: clamp(16px, 2vw, 20px);
-      line-height: 1.55;
+      font-size: 15px;
+      line-height: 1.5;
     }
 
     .status-pill {
-      display: flex;
+      display: inline-flex;
       align-items: center;
-      gap: 9px;
-      min-width: 162px;
-      border: 1px solid var(--line-soft);
+      gap: 8px;
+      border: 1px solid var(--border);
       border-radius: 999px;
-      padding: 10px 13px;
-      color: #c8d5ea;
-      background: rgba(255, 255, 255, 0.05);
+      padding: 8px 13px;
+      color: var(--text-secondary);
+      background: rgba(15, 23, 42, 0.65);
       font-family: "IBM Plex Mono", monospace;
       font-size: 12px;
       white-space: nowrap;
@@ -121,152 +130,127 @@
       height: 8px;
       border-radius: 999px;
       background: var(--green);
-      box-shadow: 0 0 18px rgba(74, 222, 128, 0.85);
+      box-shadow: 0 0 12px rgba(52, 211, 153, 0.85);
     }
 
     .console {
-      border: 1px solid var(--line-soft);
-      border-radius: 8px;
-      background: linear-gradient(180deg, rgba(13, 30, 52, 0.78), rgba(8, 17, 32, 0.74));
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface-glass);
       box-shadow: var(--shadow);
       backdrop-filter: blur(18px);
       overflow: hidden;
     }
 
-    .toolbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      border-bottom: 1px solid var(--line-soft);
-      padding: 14px 16px;
-      background: rgba(255, 255, 255, 0.035);
-    }
-
-    .window-dots {
-      display: flex;
-      gap: 7px;
-    }
-
-    .window-dots span {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background: rgba(255, 255, 255, 0.24);
-    }
-
-    .window-dots span:nth-child(1) {
-      background: #fb7185;
-    }
-
-    .window-dots span:nth-child(2) {
-      background: #facc15;
-    }
-
-    .window-dots span:nth-child(3) {
-      background: #4ade80;
-    }
-
-    .endpoint {
-      color: var(--muted);
-      font-family: "IBM Plex Mono", monospace;
-      font-size: 12px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+    .search-bar {
+      padding: 18px 20px 16px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.45);
     }
 
     .form {
       display: grid;
       grid-template-columns: minmax(220px, 1fr) auto;
       gap: 12px;
-      padding: 18px;
-      border-bottom: 1px solid var(--line-soft);
+      align-items: end;
     }
 
     label {
       display: grid;
-      gap: 8px;
-      color: #cbd7ec;
+      gap: 7px;
+      color: var(--muted);
       font-family: "IBM Plex Mono", monospace;
-      font-size: 12px;
+      font-size: 11px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
     }
 
     input {
       width: 100%;
       min-height: 48px;
-      border: 1px solid rgba(255, 255, 255, 0.13);
-      border-radius: 8px;
-      padding: 0 14px;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 10px;
+      padding: 0 16px;
       color: var(--text);
       outline: none;
-      background: rgba(2, 8, 23, 0.72);
-      font: 500 15px "Space Grotesk", sans-serif;
-      transition: border-color 180ms ease, box-shadow 180ms ease, background 180ms ease;
+      background: rgba(3, 8, 20, 0.82);
+      font: 600 16px "IBM Plex Mono", monospace;
+      letter-spacing: 0.03em;
+      transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
+    }
+
+    input::placeholder {
+      color: #52627a;
+      font-weight: 400;
     }
 
     input:focus {
-      border-color: rgba(224, 184, 83, 0.76);
-      box-shadow: 0 0 0 4px rgba(224, 184, 83, 0.11);
-      background: rgba(4, 12, 26, 0.9);
+      border-color: rgba(224, 184, 83, 0.8);
+      box-shadow: 0 0 0 3px rgba(224, 184, 83, 0.14);
+      background: rgba(4, 10, 24, 0.96);
     }
 
-    button {
-      align-self: end;
+    button[type="submit"] {
       min-height: 48px;
       border: 0;
-      border-radius: 8px;
-      padding: 0 22px;
-      color: #08111f;
+      border-radius: 10px;
+      padding: 0 26px;
+      color: #07101f;
       background: linear-gradient(135deg, var(--gold-2), var(--gold));
-      box-shadow: 0 12px 34px rgba(224, 184, 83, 0.22);
+      box-shadow: 0 10px 28px rgba(224, 184, 83, 0.22);
       cursor: pointer;
       font: 700 15px "Space Grotesk", sans-serif;
-      transition: transform 160ms ease, filter 160ms ease, opacity 160ms ease;
+      transition: transform 150ms ease, filter 150ms ease, opacity 150ms ease;
       white-space: nowrap;
     }
 
-    button:hover:not(:disabled) {
+    button[type="submit"]:hover:not(:disabled) {
       transform: translateY(-1px);
-      filter: brightness(1.04);
+      filter: brightness(1.05);
     }
 
-    button:disabled {
+    button[type="submit"]:disabled {
       cursor: not-allowed;
       opacity: 0.62;
     }
 
-    .workspace {
-      min-height: 430px;
-      padding: 18px;
+    .quick-tickers {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
     }
 
-    .market-strip {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 10px;
-      margin-bottom: 18px;
-    }
-
-    .metric {
-      border: 1px solid var(--line-soft);
-      border-radius: 8px;
-      padding: 13px;
-      background: rgba(255, 255, 255, 0.045);
-    }
-
-    .metric span {
-      display: block;
+    .quick-label {
       color: var(--muted);
       font-family: "IBM Plex Mono", monospace;
       font-size: 11px;
+      margin-right: 2px;
     }
 
-    .metric strong {
-      display: block;
-      margin-top: 7px;
-      font-size: 19px;
-      font-weight: 700;
+    .chip {
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 11px;
+      color: var(--text-secondary);
+      background: rgba(255, 255, 255, 0.03);
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+    }
+
+    .chip:hover {
+      border-color: var(--border-strong);
+      color: var(--gold-2);
+      background: rgba(224, 184, 83, 0.08);
+    }
+
+    .workspace {
+      min-height: 400px;
+      padding: 20px;
     }
 
     .empty-state,
@@ -274,61 +258,80 @@
     .error-state {
       display: grid;
       place-items: center;
-      min-height: 300px;
-      border: 1px dashed rgba(255, 255, 255, 0.14);
-      border-radius: 8px;
+      min-height: 320px;
+      border: 1px dashed rgba(148, 163, 184, 0.18);
+      border-radius: 12px;
       color: var(--muted);
       text-align: center;
-      background: rgba(255, 255, 255, 0.025);
+      background: rgba(255, 255, 255, 0.015);
     }
 
-    .empty-state div,
-    .loading-state div,
-    .error-state div {
+    .empty-state > div,
+    .loading-state > div,
+    .error-state > div {
       max-width: 560px;
-      padding: 24px;
+      padding: 28px 24px;
     }
 
     .empty-state h2,
     .loading-state h2,
     .error-state h2 {
-      margin: 0 0 9px;
+      margin: 0 0 8px;
       color: var(--text);
-      font-size: 24px;
+      font-size: 22px;
     }
 
     .empty-state p,
     .loading-state p,
     .error-state p {
       margin: 0;
+      font-size: 14px;
       line-height: 1.6;
     }
 
+    .pipeline-pills {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 18px;
+    }
+
+    .pipeline-pill {
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 11px;
+      color: var(--text-secondary);
+      background: rgba(255, 255, 255, 0.03);
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 11px;
+    }
+
     .loader {
-      width: 64px;
-      height: 64px;
-      margin: 0 auto 20px;
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 18px;
       border-radius: 50%;
-      border: 1px solid rgba(224, 184, 83, 0.18);
+      border: 2px solid rgba(224, 184, 83, 0.15);
       border-top-color: var(--gold-2);
-      animation: spin 900ms linear infinite;
+      animation: spin 850ms linear infinite;
       position: relative;
     }
 
     .loader::after {
       content: "";
       position: absolute;
-      inset: 13px;
+      inset: 10px;
       border-radius: 50%;
-      border: 1px solid rgba(96, 165, 250, 0.18);
+      border: 2px solid rgba(96, 165, 250, 0.15);
       border-bottom-color: var(--blue);
-      animation: spin 1350ms linear infinite reverse;
+      animation: spin 1250ms linear infinite reverse;
     }
 
     .pulse-line {
-      width: min(360px, 72vw);
-      height: 4px;
-      margin: 20px auto 0;
+      width: min(320px, 70vw);
+      height: 3px;
+      margin: 18px auto 0;
       border-radius: 999px;
       overflow: hidden;
       background: rgba(255, 255, 255, 0.08);
@@ -344,8 +347,8 @@
     }
 
     .error-state {
-      border-color: rgba(251, 113, 133, 0.38);
-      background: rgba(251, 113, 133, 0.045);
+      border-color: var(--red-border);
+      background: var(--red-bg);
     }
 
     .error-state h2 {
@@ -355,81 +358,249 @@
     .result {
       display: grid;
       gap: 16px;
-      animation: rise 360ms ease both;
+      animation: rise 300ms ease both;
     }
 
     .summary-card {
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      padding: 18px;
-      background: linear-gradient(135deg, rgba(224, 184, 83, 0.12), rgba(255, 255, 255, 0.045));
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 20px;
+      background: linear-gradient(145deg, rgba(224, 184, 83, 0.08), rgba(15, 23, 42, 0.72) 55%);
+    }
+
+    .summary-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .summary-title-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
     }
 
     .summary-card h2 {
-      margin: 0 0 10px;
-      font-size: 24px;
+      margin: 0;
+      font-size: 18px;
+      letter-spacing: -0.01em;
     }
 
-    .summary-card pre {
+    .verdict-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .verdict-buy {
+      color: var(--green);
+      background: var(--green-bg);
+      border: 1px solid var(--green-border);
+    }
+
+    .verdict-sell {
+      color: var(--red);
+      background: var(--red-bg);
+      border: 1px solid var(--red-border);
+    }
+
+    .verdict-hold {
+      color: var(--gold-2);
+      background: rgba(224, 184, 83, 0.14);
+      border: 1px solid var(--border-strong);
+    }
+
+    .verdict-neutral {
+      color: var(--amber);
+      background: var(--amber-bg);
+      border: 1px solid var(--amber-border);
+    }
+
+    .summary-body {
       margin: 0;
-      white-space: pre-wrap;
-      color: #dfe8f8;
-      font: 500 14px/1.6 "Space Grotesk", sans-serif;
+      color: var(--text-secondary);
+      font-size: 14px;
+      line-height: 1.65;
+    }
+
+    .summary-bullets {
+      margin: 0;
+      padding-left: 18px;
+      display: grid;
+      gap: 6px;
+      color: var(--text-secondary);
+      font-size: 14px;
+      line-height: 1.55;
+    }
+
+    .summary-note {
+      margin: 10px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 20px;
+      margin-top: 16px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(148, 163, 184, 0.12);
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .meta-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .meta-item b {
+      color: var(--text-secondary);
+      font-weight: 500;
     }
 
     .sections {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 14px;
     }
 
     .analysis-card {
-      min-height: 240px;
-      border: 1px solid var(--line-soft);
-      border-radius: 8px;
-      padding: 16px;
-      background: var(--panel);
-      backdrop-filter: blur(16px);
-      box-shadow: 0 16px 46px rgba(0, 0, 0, 0.22);
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      background: rgba(11, 19, 34, 0.85);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
     }
 
-    .analysis-card h3 {
+    .card-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      margin: 0 0 12px;
-      color: var(--gold-2);
-      font-size: 16px;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .analysis-card h3 {
+      margin: 0;
+      color: var(--text);
+      font-size: 15px;
+      font-weight: 600;
     }
 
     .tag {
-      border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 999px;
-      padding: 5px 8px;
-      color: var(--muted);
+      padding: 3px 9px;
       font-family: "IBM Plex Mono", monospace;
       font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
       text-transform: uppercase;
     }
 
-    .analysis-card p {
-      margin: 0 0 12px;
-      color: #d8e2f4;
-      line-height: 1.55;
+    .tag-success {
+      color: var(--green);
+      background: var(--green-bg);
+      border: 1px solid var(--green-border);
+    }
+
+    .tag-partial {
+      color: var(--amber);
+      background: var(--amber-bg);
+      border: 1px solid var(--amber-border);
+    }
+
+    .tag-error {
+      color: var(--red);
+      background: var(--red-bg);
+      border: 1px solid var(--red-border);
+    }
+
+    .tag-missing {
+      color: var(--muted);
+      background: rgba(148, 163, 184, 0.1);
+      border: 1px solid var(--border);
+    }
+
+    .hero-metric {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    .hero-value {
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    .hero-unit {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .delta-pill {
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .delta-up {
+      color: var(--green);
+      background: var(--green-bg);
+    }
+
+    .delta-down {
+      color: var(--red);
+      background: var(--red-bg);
+    }
+
+    .delta-flat {
+      color: var(--muted);
+      background: rgba(148, 163, 184, 0.12);
+    }
+
+    .card-sub {
+      margin: 0 0 14px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.45;
     }
 
     .kv {
       display: grid;
       gap: 8px;
-      margin-top: 13px;
+      margin-top: auto;
     }
 
     .kv-row {
       display: flex;
       justify-content: space-between;
+      align-items: center;
       gap: 12px;
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      border-top: 1px solid rgba(148, 163, 184, 0.1);
       padding-top: 8px;
       color: var(--muted);
       font-size: 13px;
@@ -437,26 +608,35 @@
 
     .kv-row b {
       color: var(--text);
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 12px;
       font-weight: 600;
       text-align: right;
-      overflow-wrap: anywhere;
     }
 
     .articles {
       display: grid;
       gap: 10px;
-      margin-top: 12px;
     }
 
     .article {
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      border-top: 1px solid rgba(148, 163, 184, 0.1);
       padding-top: 10px;
     }
 
+    .article:first-child {
+      border-top: 0;
+      padding-top: 0;
+    }
+
     .article a {
-      color: #dbeafe;
+      display: block;
+      color: #e2e8f0;
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.4;
       text-decoration: none;
-      line-height: 1.35;
+      transition: color 140ms ease;
     }
 
     .article a:hover {
@@ -467,15 +647,93 @@
       display: block;
       margin-top: 4px;
       color: var(--muted);
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 11px;
+    }
+
+    .sentiment-bar {
+      display: flex;
+      height: 8px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: rgba(148, 163, 184, 0.14);
+      margin: 10px 0 14px;
+      gap: 2px;
+    }
+
+    .bar-pos {
+      background: var(--green);
+    }
+
+    .bar-neu {
+      background: #64748b;
+    }
+
+    .bar-neg {
+      background: var(--red);
+    }
+
+    .sentiment-counts {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .count-box {
+      border: 1px solid rgba(148, 163, 184, 0.12);
+      border-radius: 8px;
+      padding: 8px 10px;
+      background: rgba(255, 255, 255, 0.02);
+      text-align: center;
+    }
+
+    .count-box span {
+      display: block;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 10px;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+
+    .count-box strong {
+      display: block;
+      margin-top: 3px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    .c-pos strong { color: var(--green); }
+    .c-neu strong { color: var(--text-secondary); }
+    .c-neg strong { color: var(--red); }
+
+    .card-note {
+      margin: auto 0 0;
+      padding-top: 10px;
+      border-top: 1px solid rgba(148, 163, 184, 0.1);
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .card-error-msg {
+      margin: 0;
+      color: #fda4af;
+      font-size: 13px;
+      line-height: 1.5;
     }
 
     footer {
       display: flex;
       justify-content: space-between;
-      gap: 18px;
-      padding: 22px 0 0;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 18px 2px 0;
       color: var(--muted);
-      font-size: 14px;
+      font-size: 12px;
+      font-family: "IBM Plex Mono", monospace;
     }
 
     footer a {
@@ -483,75 +741,52 @@
       text-decoration: none;
     }
 
+    footer a:hover {
+      text-decoration: underline;
+    }
+
     @keyframes spin {
-      to {
-        transform: rotate(360deg);
-      }
+      to { transform: rotate(360deg); }
     }
 
     @keyframes sweep {
-      0% {
-        transform: translateX(-110%);
-      }
-      100% {
-        transform: translateX(275%);
-      }
+      0% { transform: translateX(-110%); }
+      100% { transform: translateX(275%); }
     }
 
     @keyframes rise {
-      from {
-        opacity: 0;
-        transform: translateY(12px);
-      }
-      to {
-        opacity: 1;
-        transform: translateY(0);
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (max-width: 920px) {
+      .sections {
+        grid-template-columns: 1fr;
       }
     }
 
-    @media (max-width: 860px) {
+    @media (max-width: 720px) {
       header {
         align-items: flex-start;
         flex-direction: column;
       }
 
-      .form,
-      .sections,
-      .market-strip {
+      .form {
         grid-template-columns: 1fr;
       }
 
-      button {
+      button[type="submit"] {
         width: 100%;
       }
 
-      .endpoint {
-        max-width: 62vw;
-      }
-    }
-
-    @media (max-width: 560px) {
       .shell {
-        width: min(100% - 20px, 1180px);
+        width: min(100% - 20px, 1160px);
         padding-top: 16px;
       }
 
-      h1 {
-        font-size: 40px;
-      }
-
-      .toolbar {
-        align-items: flex-start;
-        flex-direction: column;
-      }
-
-      .endpoint {
-        max-width: 100%;
-      }
-
       .workspace,
-      .form {
-        padding: 12px;
+      .search-bar {
+        padding: 14px;
       }
     }
   </style>
@@ -560,48 +795,53 @@
   <main class="shell">
     <header>
       <section class="brand" aria-labelledby="title">
-        <div class="eyebrow">Multi-Agent Market Intelligence</div>
+        <div class="eyebrow">Multi-Agent Equity Research</div>
         <h1 id="title">Stock Analysis Desk</h1>
-        <p class="subtitle">Price action, financial news, and Reddit sentiment are coordinated by specialist agents, then synthesized into one decision-ready view.</p>
+        <p class="subtitle">Deterministic orchestration across price action, financial news, and market sentiment — synthesized with strict evidence guardrails.</p>
       </section>
       <div class="status-pill" aria-label="Backend status">
         <span class="dot"></span>
-        Render backend live
+        Render API live
       </div>
     </header>
 
     <section class="console" aria-label="Stock analysis console">
-      <div class="toolbar">
-        <div class="window-dots" aria-hidden="true"><span></span><span></span><span></span></div>
-        <div class="endpoint">API: https://mutli-agent-stock.onrender.com</div>
+      <div class="search-bar">
+        <form id="analysisForm" class="form">
+          <label>
+            Ticker symbol
+            <input id="tickerInput" name="ticker" autocomplete="off" spellcheck="false" placeholder="e.g. AAPL, TSLA, NVDA, BRK.B" required>
+          </label>
+          <button id="analyzeButton" type="submit">Analyze</button>
+        </form>
+        <div class="quick-tickers" aria-label="Sample tickers">
+          <span class="quick-label">Try:</span>
+          <button type="button" class="chip" data-ticker="AAPL">AAPL</button>
+          <button type="button" class="chip" data-ticker="TSLA">TSLA</button>
+          <button type="button" class="chip" data-ticker="NVDA">NVDA</button>
+          <button type="button" class="chip" data-ticker="MSFT">MSFT</button>
+          <button type="button" class="chip" data-ticker="BRK.B">BRK.B</button>
+        </div>
       </div>
 
-      <form id="analysisForm" class="form">
-        <label>
-          Ticker
-          <input id="tickerInput" name="ticker" autocomplete="off" spellcheck="false" placeholder="TSLA" required>
-        </label>
-        <button id="analyzeButton" type="submit">Analyze</button>
-      </form>
-
       <section class="workspace">
-        <div class="market-strip" aria-hidden="true">
-          <div class="metric"><span>Workflow</span><strong>Planner</strong></div>
-          <div class="metric"><span>Execution</span><strong>Parallel</strong></div>
-          <div class="metric"><span>Agents</span><strong>3 Core</strong></div>
-          <div class="metric"><span>Synthesis</span><strong>Gemini</strong></div>
-        </div>
         <div id="output" class="empty-state">
           <div>
-            <h2>Ready for analysis</h2>
-            <p>Enter a stock ticker. The system will submit an A2A task, poll for completion, and render the agent evidence here.</p>
+            <h2>Ready for equity analysis</h2>
+            <p>Enter a stock ticker above to run parallel price, news, and sentiment agents and synthesize a decision-ready brief.</p>
+            <div class="pipeline-pills" aria-hidden="true">
+              <span class="pipeline-pill">Planner → Parallel</span>
+              <span class="pipeline-pill">3 Specialist Agents</span>
+              <span class="pipeline-pill">Abstention Guardrails</span>
+              <span class="pipeline-pill">A2A Async Tasks</span>
+            </div>
           </div>
         </div>
       </section>
     </section>
 
     <footer>
-      <span>Multi-Agent Stock Analysis</span>
+      <span>Multi-Agent Stock Analysis · FastAPI A2A + PostgreSQL</span>
       <a href="https://github.com/bananacat12/Mutli-Agent-Stock" target="_blank" rel="noreferrer">GitHub repository</a>
     </footer>
   </main>
@@ -616,6 +856,15 @@
     const analyzeButton = document.getElementById("analyzeButton");
     const output = document.getElementById("output");
 
+    if (typeof document.querySelectorAll === "function") {
+      document.querySelectorAll(".chip[data-ticker]").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          tickerInput.value = chip.getAttribute("data-ticker") || "";
+          tickerInput.focus();
+        });
+      });
+    }
+
     function escapeHtml(value) {
       return String(value ?? "")
         .replace(/&/g, "&amp;")
@@ -628,7 +877,44 @@
     function formatNumber(value, digits = 2) {
       const num = Number(value);
       if (!Number.isFinite(num)) return "n/a";
-      return num.toLocaleString(undefined, { maximumFractionDigits: digits });
+      return num.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    }
+
+    function formatSigned(value, digits = 2) {
+      const num = Number(value);
+      if (!Number.isFinite(num)) return "n/a";
+      const prefix = num > 0 ? "+" : "";
+      return `${prefix}${formatNumber(num, digits)}`;
+    }
+
+    function formatDate(value) {
+      if (!value) return "No timestamp";
+      const parsed = new Date(value);
+      if (Number.isNaN(parsed.getTime())) return String(value);
+      return parsed.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    }
+
+    function roundLongFloats(text) {
+      return String(text ?? "").replace(/\b(\d+\.\d{3,})\b/g, (match) => {
+        const num = Number(match);
+        return Number.isFinite(num) ? num.toFixed(2) : match;
+      });
+    }
+
+    function statusTagClass(status) {
+      const s = String(status || "").toLowerCase();
+      if (s === "success" || s === "completed") return "tag-success";
+      if (s === "partial") return "tag-partial";
+      if (s === "error" || s === "failed") return "tag-error";
+      return "tag-missing";
+    }
+
+    function verdictBadgeClass(verdict) {
+      const v = String(verdict || "").toUpperCase();
+      if (v === "BUY") return "verdict-buy";
+      if (v === "SELL") return "verdict-sell";
+      if (v === "HOLD") return "verdict-hold";
+      return "verdict-neutral";
     }
 
     function setLoading(ticker) {
@@ -637,7 +923,7 @@
         <div>
           <div class="loader" aria-hidden="true"></div>
           <h2>Analyzing ${escapeHtml(ticker)}</h2>
-          <p>Planning specialist agents, collecting market evidence, and waiting for final synthesis.</p>
+          <p>Running price, financial news, and sentiment agents in parallel, then synthesizing evidence.</p>
           <div class="pulse-line"><span></span></div>
         </div>
       `;
@@ -669,23 +955,65 @@
       return toolResult.data || {};
     }
 
+    function parseReply(reply, data) {
+      const raw = String(reply || "No final synthesis returned.").trim();
+      const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      let verdict = data.synthesis?.final_verdict || null;
+      const bullets = [];
+      const notes = [];
+
+      for (const line of lines) {
+        const verdictMatch = line.match(/^Verdict:\s*(.+)$/i);
+        if (verdictMatch) {
+          verdict = verdictMatch[1].trim();
+          continue;
+        }
+        if (/^(Multi-agent result:|Evidence:)$/i.test(line)) {
+          continue;
+        }
+        if (line.startsWith("- ")) {
+          bullets.push(roundLongFloats(line.slice(2)));
+        } else {
+          notes.push(roundLongFloats(line));
+        }
+      }
+
+      return { raw, verdict, bullets, notes };
+    }
+
     function renderPrice(agentResult) {
       const data = getToolData(agentResult);
       const snapshot = data.snapshot || {};
       const technicals = data.technicals || {};
       const status = agentResult ? agentResult.status : "missing";
-      const summary = agentResult?.data?.text || agentResult?.error || "No price agent result available.";
+      const hasSnapshot = Number.isFinite(Number(snapshot.price));
+      const changeNum = Number(snapshot.change_percent);
+      const deltaClass = !Number.isFinite(changeNum) ? "delta-flat" : (changeNum > 0 ? "delta-up" : (changeNum < 0 ? "delta-down" : "delta-flat"));
+      const rsiNum = Number(technicals.rsi14);
+      const rsiHint = !Number.isFinite(rsiNum) ? "" : (rsiNum >= 70 ? " · Overbought" : (rsiNum <= 30 ? " · Oversold" : ""));
+
+      const bodyHtml = hasSnapshot
+        ? `
+          <div class="hero-metric">
+            <span class="hero-value">${escapeHtml(formatNumber(snapshot.price))}</span>
+            <span class="hero-unit">${escapeHtml(snapshot.currency || "USD")}</span>
+            <span class="delta-pill ${deltaClass}">${escapeHtml(formatSigned(snapshot.change_percent))}%</span>
+          </div>
+          <p class="card-sub">${escapeHtml(technicals.trend_hint || "Technical snapshot")}${snapshot.timestamp ? ` · As of ${escapeHtml(snapshot.timestamp)}` : ""}</p>
+          <div class="kv">
+            <div class="kv-row"><span>EMA 20 / EMA 50</span><b>${escapeHtml(formatNumber(technicals.ema20))} / ${escapeHtml(formatNumber(technicals.ema50))}</b></div>
+            <div class="kv-row"><span>RSI (14)</span><b>${escapeHtml(formatNumber(technicals.rsi14))}${escapeHtml(rsiHint)}</b></div>
+          </div>
+        `
+        : `<p class="card-error-msg">${escapeHtml(agentResult?.error || agentResult?.data?.text || "No price agent result available.")}</p>`;
 
       return `
         <article class="analysis-card">
-          <h3>Price / Technical <span class="tag">${escapeHtml(status)}</span></h3>
-          <p>${escapeHtml(summary)}</p>
-          <div class="kv">
-            <div class="kv-row"><span>Last Price</span><b>${escapeHtml(formatNumber(snapshot.price))} ${escapeHtml(snapshot.currency || "")}</b></div>
-            <div class="kv-row"><span>Change</span><b>${escapeHtml(formatNumber(snapshot.change_percent))}%</b></div>
-            <div class="kv-row"><span>EMA20 / EMA50</span><b>${escapeHtml(formatNumber(technicals.ema20))} / ${escapeHtml(formatNumber(technicals.ema50))}</b></div>
-            <div class="kv-row"><span>RSI14</span><b>${escapeHtml(formatNumber(technicals.rsi14))}</b></div>
+          <div class="card-head">
+            <h3>Price &amp; Technicals</h3>
+            <span class="tag ${statusTagClass(status)}">${escapeHtml(status)}</span>
           </div>
+          ${bodyHtml}
         </article>
       `;
     }
@@ -693,22 +1021,29 @@
     function renderNews(agentResult) {
       const data = getToolData(agentResult);
       const articles = Array.isArray(data.articles) ? data.articles.slice(0, 3) : [];
+      const totalCount = Number.isFinite(Number(data.count)) ? data.count : articles.length;
       const status = agentResult ? agentResult.status : "missing";
-      const summary = agentResult?.data?.text || agentResult?.error || "No news agent result available.";
       const articleHtml = articles.length
-        ? articles.map((article) => `
-            <div class="article">
-              <a href="${escapeHtml(article.url || "#")}" target="_blank" rel="noreferrer">${escapeHtml(article.title || "Untitled article")}</a>
-              <small>${escapeHtml(article.source || "Unknown source")} · ${escapeHtml(article.publishedAt || "No timestamp")}</small>
-            </div>
-          `).join("")
-        : `<div class="article"><small>No article details returned.</small></div>`;
+        ? `
+          <p class="card-sub">${escapeHtml(totalCount)} recent ${totalCount === 1 ? "article" : "articles"} indexed</p>
+          <div class="articles">
+            ${articles.map((article) => `
+              <div class="article">
+                <a href="${escapeHtml(article.url || "#")}" target="_blank" rel="noreferrer">${escapeHtml(article.title || "Untitled article")}</a>
+                <small>${escapeHtml(article.source || "Unknown source")} · ${escapeHtml(formatDate(article.publishedAt))}</small>
+              </div>
+            `).join("")}
+          </div>
+        `
+        : `<p class="card-error-msg">${escapeHtml(agentResult?.error || agentResult?.data?.text || "No article details returned.")}</p>`;
 
       return `
         <article class="analysis-card">
-          <h3>News <span class="tag">${escapeHtml(status)}</span></h3>
-          <p>${escapeHtml(summary)}</p>
-          <div class="articles">${articleHtml}</div>
+          <div class="card-head">
+            <h3>Financial News</h3>
+            <span class="tag ${statusTagClass(status)}">${escapeHtml(status)}</span>
+          </div>
+          ${articleHtml}
         </article>
       `;
     }
@@ -716,18 +1051,45 @@
     function renderSentiment(agentResult) {
       const data = getToolData(agentResult);
       const status = agentResult ? agentResult.status : "missing";
-      const summary = agentResult?.data?.text || agentResult?.error || "No sentiment agent result available.";
+      const hasScore = Number.isFinite(Number(data.mean_score));
+      const mean = Number(data.mean_score);
+      const pos = Number(data.pos) || 0;
+      const neu = Number(data.neu) || 0;
+      const neg = Number(data.neg) || 0;
+      const total = pos + neu + neg;
+      const posPct = total ? (pos / total) * 100 : 0;
+      const neuPct = total ? (neu / total) * 100 : 0;
+      const negPct = total ? (neg / total) * 100 : 0;
+      const tone = !hasScore ? "" : (mean > 0.05 ? "Bullish" : (mean < -0.05 ? "Bearish" : "Neutral"));
+      const toneClass = !hasScore ? "delta-flat" : (mean > 0.05 ? "delta-up" : (mean < -0.05 ? "delta-down" : "delta-flat"));
+
+      const bodyHtml = hasScore
+        ? `
+          <div class="hero-metric">
+            <span class="hero-value">${escapeHtml(formatSigned(mean, 2))}</span>
+            <span class="delta-pill ${toneClass}">${escapeHtml(tone)}</span>
+          </div>
+          <div class="sentiment-bar" aria-label="Sentiment distribution">
+            <span class="bar-pos" style="width:${posPct.toFixed(1)}%"></span>
+            <span class="bar-neu" style="width:${neuPct.toFixed(1)}%"></span>
+            <span class="bar-neg" style="width:${negPct.toFixed(1)}%"></span>
+          </div>
+          <div class="sentiment-counts">
+            <div class="count-box c-pos"><span>Pos</span><strong>${escapeHtml(data.pos ?? 0)}</strong></div>
+            <div class="count-box c-neu"><span>Neu</span><strong>${escapeHtml(data.neu ?? 0)}</strong></div>
+            <div class="count-box c-neg"><span>Neg</span><strong>${escapeHtml(data.neg ?? 0)}</strong></div>
+          </div>
+          ${data.note ? `<p class="card-note">${escapeHtml(data.note)}</p>` : ""}
+        `
+        : `<p class="card-error-msg">${escapeHtml(agentResult?.error || agentResult?.data?.text || "No sentiment agent result available.")}</p>`;
 
       return `
         <article class="analysis-card">
-          <h3>Sentiment <span class="tag">${escapeHtml(status)}</span></h3>
-          <p>${escapeHtml(summary)}</p>
-          <div class="kv">
-            <div class="kv-row"><span>Mean Score</span><b>${escapeHtml(formatNumber(data.mean_score, 3))}</b></div>
-            <div class="kv-row"><span>Positive</span><b>${escapeHtml(data.pos ?? "n/a")}</b></div>
-            <div class="kv-row"><span>Neutral</span><b>${escapeHtml(data.neu ?? "n/a")}</b></div>
-            <div class="kv-row"><span>Negative</span><b>${escapeHtml(data.neg ?? "n/a")}</b></div>
+          <div class="card-head">
+            <h3>Market Sentiment</h3>
+            <span class="tag ${statusTagClass(status)}">${escapeHtml(status)}</span>
           </div>
+          ${bodyHtml}
         </article>
       `;
     }
@@ -738,19 +1100,39 @@
       const news = getAgentResult(data, "news_agent");
       const sentiment = getAgentResult(data, "reddit_sentiment_agent");
       const reply = data.reply || "No final synthesis returned.";
+      const parsed = parseReply(reply, data);
       const taskId = data.task_id || task.id || "n/a";
       const traceId = data.trace_id || task.metadata?.trace_id || "n/a";
+      const synthesisMeta = [data.synthesis?.mode, data.synthesis?.reason].filter(Boolean).join(" / ") || "n/a";
+      const toolStatus = data.status || task.status || "n/a";
+
+      let synthesisContent = "";
+      if (parsed.bullets.length) {
+        synthesisContent = `
+          <ul class="summary-bullets">
+            ${parsed.bullets.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}
+          </ul>
+          ${parsed.notes.length ? `<p class="summary-note">${escapeHtml(parsed.notes.join(" "))}</p>` : ""}
+        `;
+      } else {
+        synthesisContent = `<p class="summary-body">${escapeHtml(parsed.notes.join(" ") || parsed.raw)}</p>`;
+      }
 
       output.className = "result";
       output.innerHTML = `
         <section class="summary-card">
-          <h2>Final Synthesis</h2>
-          <pre>${escapeHtml(reply)}</pre>
-          <div class="kv">
-            <div class="kv-row"><span>Tool status</span><b>${escapeHtml(data.status || task.status)}</b></div>
-            <div class="kv-row"><span>Synthesis</span><b>${escapeHtml([data.synthesis?.mode, data.synthesis?.reason].filter(Boolean).join(" / ") || "n/a")}</b></div>
-            <div class="kv-row"><span>Task ID</span><b>${escapeHtml(taskId)}</b></div>
-            <div class="kv-row"><span>Trace ID</span><b>${escapeHtml(traceId)}</b></div>
+          <div class="summary-head">
+            <div class="summary-title-group">
+              <h2>Executive Synthesis</h2>
+              ${parsed.verdict ? `<span class="verdict-badge ${verdictBadgeClass(parsed.verdict)}">${escapeHtml(parsed.verdict)}</span>` : ""}
+            </div>
+            <span class="tag ${statusTagClass(toolStatus)}">${escapeHtml(toolStatus)}</span>
+          </div>
+          ${synthesisContent}
+          <div class="meta-strip">
+            <span class="meta-item">Synthesis: <b>${escapeHtml(synthesisMeta)}</b></span>
+            <span class="meta-item">Task: <b>${escapeHtml(taskId)}</b></span>
+            <span class="meta-item">Trace: <b>${escapeHtml(traceId)}</b></span>
           </div>
         </section>
         <section class="sections">
