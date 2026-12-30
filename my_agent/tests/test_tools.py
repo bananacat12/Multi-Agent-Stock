@@ -94,7 +94,48 @@ def test_sentiment_tool_partial_rule_based(monkeypatch):
     monkeypatch.setattr(sentiment_tool, "_fetch_reddit", lambda *_: ["bullish breakout", "bearish dump"])
     monkeypatch.setattr(sentiment_tool, "_sentim", lambda *_: (_ for _ in ()).throw(RuntimeError("down")))
 
-    result = sentiment_tool.reddit_social_sentiment("TSLA", max_items=2, min_success=2)
+    result = sentiment_tool.reddit_social_sentiment(
+        "TSLA",
+        max_items=2,
+        endpoint="https://sentim-api.herokuapp.com/api/v1/",
+        min_success=2,
+    )
 
     assert result["status"] == "partial"
     assert result["data"]["query"] == "TSLA"
+
+
+def test_sentiment_tool_falls_back_to_yahoo_headlines_with_local_lexicon(monkeypatch):
+    sentiment_tool.sentiment_cache.clear()
+    monkeypatch.setattr(sentiment_tool, "_fetch_reddit", lambda *_: [])
+    monkeypatch.setattr(
+        sentiment_tool,
+        "_fetch_yahoo_news_titles",
+        lambda *_: [
+            "Apple beats profit estimates with strong rally",
+            "Tech stocks slip on downside risk",
+            "Apple announces quarterly schedule",
+        ],
+    )
+
+    result = sentiment_tool.reddit_social_sentiment("AAPL", max_items=5)
+
+    assert result["status"] == "success"
+    assert result["data"]["source"] == "yahoo_news_fallback"
+    assert result["data"]["query"] == "AAPL"
+    assert result["data"]["total"] == 3
+    assert result["data"]["success_count"] == 3
+    assert result["data"]["pos"] == 1
+    assert result["data"]["neg"] == 1
+    assert result["data"]["neu"] == 1
+    assert "Yahoo Finance" in result["data"]["note"]
+
+
+def test_sentiment_tool_returns_error_when_all_sources_empty(monkeypatch):
+    sentiment_tool.sentiment_cache.clear()
+    monkeypatch.setattr(sentiment_tool, "_fetch_reddit", lambda *_: [])
+    monkeypatch.setattr(sentiment_tool, "_fetch_yahoo_news_titles", lambda *_: [])
+
+    result = sentiment_tool.reddit_social_sentiment("AAPL", max_items=5)
+
+    assert result["status"] == "error"

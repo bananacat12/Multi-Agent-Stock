@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import time
 from typing import Any, Dict, List
 
@@ -14,7 +15,7 @@ sentiment_cache = TTLCache(maxsize=100, ttl=300)
 RD_TIMEOUT = int(os.getenv("RD_TIMEOUT", "10"))
 SENTI_TIMEOUT = int(os.getenv("SENTI_TIMEOUT", "10"))
 SENTI_SLEEP_MS = int(os.getenv("SENTI_SLEEP_MS", "120"))
-SENTI_ENDPOINT = os.getenv("SENTI_ENDPOINT", "https://sentim-api.herokuapp.com/api/v1/")
+SENTI_ENDPOINT = os.getenv("SENTI_ENDPOINT", "")
 REDDIT_SUBS_CSV = os.getenv("REDDIT_SUBS", "stocks,wallstreetbets,investing")
 MIN_SUCCESS = int(os.getenv("SENTI_MIN_SUCCESS", "5"))
 SENTI_RETRY = int(os.getenv("SENTI_RETRY", "1"))
@@ -71,6 +72,20 @@ def _fetch_reddit(query: str, limit: int) -> List[str]:
     return _dedup_keep_order(texts)
 
 
+def _fetch_yahoo_news_titles(query: str, limit: int) -> List[str]:
+    url = "https://query1.finance.yahoo.com/v1/finance/search"
+    params = {"q": query, "newsCount": max(1, min(limit, 20)), "quotesCount": 0}
+    headers = {"User-Agent": "Mozilla/5.0"}
+    try:
+        response = safe_get(url, params=params, headers=headers, timeout=RD_TIMEOUT)
+        response.raise_for_status()
+        items = response.json().get("news") or []
+    except Exception:
+        return []
+    texts = [(item.get("title") or "").strip() for item in items if isinstance(item, dict)]
+    return _dedup_keep_order(texts)[:limit]
+
+
 def _sentim_once(text: str, endpoint: str) -> Dict[str, Any]:
     url = endpoint.rstrip("/") + "/"
     headers = {"Accept": "application/json", "Content-Type": "application/json"}
@@ -106,13 +121,30 @@ _POS = {
     "upgrade",
     "rally",
     "beat",
+    "beats",
     "breakout",
     "support",
     "ath",
     "moon",
     "strong",
     "surge",
+    "surges",
     "green",
+    "gain",
+    "gains",
+    "rise",
+    "rises",
+    "higher",
+    "outperform",
+    "growth",
+    "profit",
+    "profits",
+    "record",
+    "recover",
+    "recovers",
+    "led",
+    "lead",
+    "leads",
 }
 _NEG = {
     "bear",
@@ -124,6 +156,7 @@ _NEG = {
     "downgrade",
     "dump",
     "miss",
+    "misses",
     "breakdown",
     "resistance",
     "crash",
@@ -131,23 +164,48 @@ _NEG = {
     "weak",
     "red",
     "fud",
+    "drop",
+    "drops",
+    "fall",
+    "falls",
+    "lower",
+    "slip",
+    "slips",
+    "downside",
+    "loss",
+    "losses",
+    "risk",
+    "risks",
+    "warn",
+    "warns",
+    "cut",
+    "cuts",
+    "decline",
+    "declines",
+    "underperform",
+    "concern",
+    "concerns",
 }
+_WORD_RE = re.compile(r"[a-z]+")
 
 
 def _rule_score(text: str) -> float:
-    lowered = text.lower()
-    score = 0
-    for word in _POS:
-        if word in lowered:
-            score += 1
-    for word in _NEG:
-        if word in lowered:
-            score -= 1
+    tokens = set(_WORD_RE.findall((text or "").lower()))
+    score = len(tokens & _POS) - len(tokens & _NEG)
     if score > 0:
         return min(1.0, 0.2 * score)
     if score < 0:
         return max(-1.0, 0.2 * score)
     return 0.0
+
+
+def _score_local(texts: List[str]) -> List[Dict[str, Any]]:
+    rows: List[Dict[str, Any]] = []
+    for text in texts:
+        score = _rule_score(text)
+        label = "positive" if score > 0.05 else ("negative" if score < -0.05 else "neutral")
+        rows.append({"text": text, "label": label, "score": score})
+    return rows
 
 
 @cached(cache=sentiment_cache)
@@ -158,13 +216,20 @@ def reddit_social_sentiment(
     min_success: int = 0,
     degraded_mode: bool = True,
 ) -> Dict[str, Any]:
-    """Collect Reddit posts and score sentiment through Sentim with a rule-based fallback."""
+    """Collect Reddit posts (with Yahoo Finance headline fallback) and score sentiment."""
     clean_query = (query or "").strip().upper()
     if not clean_query or clean_query == "UNKNOWN":
         return model_to_dict(normalize_tool_result({"status": "error", "error_message": "Missing query."}))
 
     item_count = max(1, min(int(max_items or 60), 60))
+    source = "reddit"
+    source_note: str | None = None
     texts = _fetch_reddit(clean_query, item_count)
+    if not texts:
+        texts = _fetch_yahoo_news_titles(clean_query, item_count)
+        if texts:
+            source = "yahoo_news_fallback"
+            source_note = "Reddit unavailable; scored from Yahoo Finance headlines."
 
     if not texts:
         return model_to_dict(
@@ -178,6 +243,11 @@ def reddit_social_sentiment(
         )
 
     sentim_endpoint = (endpoint or SENTI_ENDPOINT).strip()
+    if not sentim_endpoint:
+        local_rows = _score_local(texts[:item_count])
+        note = source_note or "Scored with built-in financial lexicon."
+        return _summary_payload("success", clean_query, local_rows, len(local_rows), 0, [], note, source=source)
+
     results: List[Dict[str, Any]] = []
     errors: List[str] = []
     consecutive_errors = 0
@@ -207,7 +277,7 @@ def reddit_social_sentiment(
                         "status": "error",
                         "error_message": f"Not enough valid sentiment samples (ok={len(valid)} < min={minimum_success}).",
                         "data": {
-                            "source": "reddit",
+                            "source": source,
                             "total": len(results),
                             "success_count": len(valid),
                             "failed_count": len(results) - len(valid),
@@ -215,14 +285,11 @@ def reddit_social_sentiment(
                     }
                 )
             )
-        fallback = []
-        for text in texts[:item_count]:
-            score = _rule_score(text)
-            label = "positive" if score > 0.05 else ("negative" if score < -0.05 else "neutral")
-            fallback.append({"text": text, "label": label, "score": score})
-        return _summary_payload("partial", clean_query, fallback, 0, len(results), errors, "Used rule-based fallback.")
+        fallback = _score_local(texts[:item_count])
+        note = f"{source_note} Used rule-based fallback." if source_note else "Used rule-based fallback."
+        return _summary_payload("partial", clean_query, fallback, 0, len(results), errors, note, source=source)
 
-    return _summary_payload("success", clean_query, valid, len(valid), len(results) - len(valid), errors, None)
+    return _summary_payload("success", clean_query, valid, len(valid), len(results) - len(valid), errors, source_note, source=source)
 
 
 def _summary_payload(
@@ -233,6 +300,7 @@ def _summary_payload(
     failed_count: int,
     errors: list[str],
     note: str | None,
+    source: str = "reddit",
 ) -> Dict[str, Any]:
     pos = sum(1 for row in rows if row["label"] == "positive")
     neg = sum(1 for row in rows if row["label"] == "negative")
@@ -245,7 +313,7 @@ def _summary_payload(
             {
                 "status": status,
                 "data": {
-                    "source": "reddit",
+                    "source": source,
                     "query": query,
                     "total": len(rows),
                     "success_count": success_count,
