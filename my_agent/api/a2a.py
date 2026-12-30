@@ -12,8 +12,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, HttpUrl
 
-from ..agent import handle_user_message_v2_async
+from ..agent import handle_user_message_v2_async, ready_filings_service
 from ..memory.store import (
+    DuplicateTaskError,
     create_task,
     get_agent_traces,
     get_task,
@@ -21,6 +22,7 @@ from ..memory.store import (
     sanitize_task_row,
 )
 from ..orchestration.contracts import TaskRecord
+from ..orchestration.filings_request import FilingsError, task_mode, validate_filings_request
 from ..security.auth import extract_bearer_token, is_auth_enabled, verify_api_key
 from ..security.rate_limit import RateLimitExceeded, check_rate_limit
 
@@ -89,13 +91,18 @@ class A2ATask(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
-def _message_text(message: A2AMessage) -> str:
+def _message_text(message: A2AMessage, *, strict: bool = False) -> str:
     chunks: list[str] = []
     for part in message.parts:
         if "text" in part:
-            chunks.append(str(part["text"]))
+            value = part["text"]
         elif part.get("type") == "text" and "content" in part:
-            chunks.append(str(part["content"]))
+            value = part["content"]
+        else:
+            continue
+        if strict and not isinstance(value, str):
+            raise FilingsError("invalid_filings_question")
+        chunks.append(str(value))
     return "\n".join(chunks).strip()
 
 
@@ -103,6 +110,7 @@ def _task_from_db(row: dict[str, Any], message: A2AMessage | None = None) -> A2A
     output = sanitize_task_output(row.get("output")) or {}
     input_payload = row.get("input") or {}
     msg = message or A2AMessage(role="user", parts=[{"type": "text", "text": input_payload.get("text", "")}])
+    msg = A2AMessage(role=msg.role, parts=sanitize_task_output(msg.parts))
     artifacts = []
     if output:
         artifacts.append({"type": "json", "name": "result", "data": output})
@@ -140,12 +148,24 @@ async def _run_task(request: TaskSubmitRequest, trace_id: str) -> None:
         meta=request.metadata,
         task_id=request.id,
         trace_id=trace_id,
+        task_already_created=True,
     )
     _send_push_notification(request.pushNotification, result)
 
 
 @app.get("/.well-known/agent.json")
-def agent_card() -> dict[str, Any]:
+async def agent_card() -> dict[str, Any]:
+    skills = [
+        {"id": "price", "name": "Stock price and technical indicators"},
+        {"id": "news", "name": "Recent financial news"},
+        {"id": "sentiment", "name": "Reddit social sentiment"},
+    ]
+    try:
+        await ready_filings_service()
+    except FilingsError:
+        pass
+    else:
+        skills.append({"id": "filings_qa", "name": "Hỏi báo cáo SEC (MD&A)"})
     return {
         "name": "stock-advisor-root-agent",
         "version": "0.1.0",
@@ -156,11 +176,7 @@ def agent_card() -> dict[str, Any]:
             "pushNotifications": os.getenv("A2A_ENABLE_PUSH", "0") == "1",
             "authenticated": is_auth_enabled(),
         },
-        "skills": [
-            {"id": "price", "name": "Stock price and technical indicators"},
-            {"id": "news", "name": "Recent financial news"},
-            {"id": "sentiment", "name": "Reddit social sentiment"},
-        ],
+        "skills": skills,
         "defaultInputModes": ["text/plain", "application/json"],
         "defaultOutputModes": ["text/plain", "application/json"],
     }
@@ -173,9 +189,27 @@ def health() -> dict[str, str]:
 
 @app.post("/tasks", response_model=A2ATask, dependencies=[Depends(require_api_key)])
 async def submit_task(request: TaskSubmitRequest, background_tasks: BackgroundTasks) -> A2ATask:
-    text = _message_text(request.message)
-    if not text:
-        raise HTTPException(status_code=400, detail="Task message must contain text.")
+    try:
+        mode = task_mode(request.metadata)
+        text = _message_text(request.message, strict=mode == "filings_qa")
+        if not text:
+            raise HTTPException(status_code=400, detail="Task message must contain text.")
+        if mode == "filings_qa":
+            text, metadata = validate_filings_request(text, request.metadata)
+            if "pushNotification" in request.model_fields_set:
+                raise FilingsError("filings_push_unsupported")
+            await ready_filings_service()
+            request.metadata = metadata.model_dump(exclude_none=True, exclude_unset=True)
+            filters = metadata.validated_filters()
+            if filters:
+                request.metadata["filters"] = filters
+            request.message = A2AMessage(role="user", parts=[{"type": "text", "text": text}])
+    except FilingsError as exc:
+        detail = str(exc)
+        status_code = {
+            "filings_question_required": 400, "filings_disabled": 503, "filings_unavailable": 503,
+        }.get(detail, 422)
+        raise HTTPException(status_code=status_code, detail=detail) from None
     trace_id = str(uuid4())
     task = TaskRecord(
         task_id=request.id,
@@ -184,11 +218,14 @@ async def submit_task(request: TaskSubmitRequest, background_tasks: BackgroundTa
         status="submitted",
         input={"text": text, "metadata": request.metadata},
     )
-    create_task(task)
-    background_tasks.add_task(_run_task, request, trace_id)
-    row = get_task(request.id)
+    try:
+        await asyncio.to_thread(create_task, task)
+    except DuplicateTaskError:
+        raise HTTPException(status_code=409, detail="Task ID already exists.") from None
+    row = await asyncio.to_thread(get_task, request.id)
     if row is None:
         raise HTTPException(status_code=500, detail="Task was not persisted.")
+    background_tasks.add_task(_run_task, request, trace_id)
     return _task_from_db(row, request.message)
 
 
@@ -212,7 +249,7 @@ async def task_events(task_id: str) -> StreamingResponse:
     async def event_stream():
         last_status = None
         while True:
-            row = get_task(task_id)
+            row = await asyncio.to_thread(get_task, task_id)
             if row is None:
                 yield "event: error\ndata: {\"error\":\"Task not found\"}\n\n"
                 return

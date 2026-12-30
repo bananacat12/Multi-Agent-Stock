@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: stock-desk-r13-staging
+    runtime: docker
+    branch: staging-r13
+    plan: free
+    region: oregon
+    autoDeployTrigger: "off"
+    healthCheckPath: /health
+    envVars:
+      - key: DB_URL
+        fromDatabase:
+          name: stock-desk-r13-staging-db
+          property: connectionString
+      - key: AGENT_API_KEY
+        generateValue: true
+      - key: STOCK_RAG_ENABLED
+        value: "1"
+      - key: STOCK_RAG_INDEX_DIR
+        value: /app/staging_index
+      - key: STOCK_RAG_INDEX_SHA256
+        value: 6a095321433d15764fe7081a67e4a8e4cd4469e22b1dbaee5eaf94f2eb2763e8
+      - key: A2A_ENABLE_PUSH
+        value: "0"
+databases:
+  - name: stock-desk-r13-staging-db
+    plan: free
+    region: oregon
+    ipAllowList: []

@@ -18,4 +18,6 @@ COPY my_agent /app/my_agent
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "uvicorn my_agent.api.a2a:app --host 0.0.0.0 --port ${PORT:-8000}"]
+COPY staging_index /app/staging_index
+COPY staging_boot.py /app/staging_boot.py
+CMD ["python", "staging_boot.py"]

@@ -12,6 +12,7 @@ cachetools
 tenacity
 pandas
 numpy
+beautifulsoup4>=4.12,<5
 yfinance
 pytest
 pytest-asyncio

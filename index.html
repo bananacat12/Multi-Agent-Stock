@@ -509,6 +509,33 @@
       }
     }
 
+    #analysisMode, .filings-fields { grid-column: 1 / -1; }
+    .filings-fields label { margin-bottom: 0.75rem; }
+    .filings-fields summary { cursor: pointer; }
+    .filings-filters {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+      gap: 0.75rem;
+      margin-top: 0.75rem;
+    }
+    .filings-fields textarea, #analysisForm select {
+      width: 100%;
+      min-width: 0;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #080e1a;
+      color: #f1f5f9;
+      font: inherit;
+    }
+    .filings-fields textarea { resize: vertical; }
+    .filings-fields p, .filings-result p { margin: 0.5rem 0; }
+    .filings-result { overflow-wrap: anywhere; min-width: 0; }
+    .filings-result .analysis-card { margin-top: 0.75rem; min-height: 0; }
+    .filings-fields input[type="date"] { color-scheme: dark; }
+    .filings-result a { color: var(--gold-2); }
+    #analysisMode[hidden], #marketTicker[hidden], #marketStrip[hidden] { display: none; }
+
     @media (max-width: 860px) {
       header {
         align-items: flex-start;
@@ -566,18 +593,55 @@
       </section>
       <div class="status-pill" aria-label="Backend status">
         <span class="dot"></span>
-        Render backend live
+        <span id="backendLabel">Render backend live</span>
       </div>
     </header>
 
     <section class="console" aria-label="Stock analysis console">
       <div class="toolbar">
         <div class="window-dots" aria-hidden="true"><span></span><span></span><span></span></div>
-        <div class="endpoint">API: https://mutli-agent-stock.onrender.com</div>
+        <div id="apiEndpoint" class="endpoint">API: https://mutli-agent-stock.onrender.com</div>
       </div>
 
       <form id="analysisForm" class="form">
-        <label>
+        <label id="analysisMode" hidden>
+          Chế độ
+          <select id="modeInput">
+            <option value="market">Phân tích thị trường</option>
+            <option value="filings_qa">Hỏi báo cáo SEC</option>
+          </select>
+        </label>
+        <section id="filingsFields" class="filings-fields" hidden>
+          <label>
+            Câu hỏi về báo cáo SEC
+            <textarea id="filingsQuestion" rows="3" maxlength="1000"></textarea>
+          </label>
+          <p>Tra cứu phần thảo luận và phân tích của ban điều hành (MD&amp;A) trong snapshot báo cáo SEC.</p>
+          <details>
+            <summary>Bộ lọc tùy chọn</summary>
+            <div class="filings-filters">
+              <label>Mã cổ phiếu <input id="filingsTicker" placeholder="MSFT" autocomplete="off"></label>
+              <label>Loại báo cáo
+                <select id="filingsForm">
+                  <option value="">Mọi loại</option>
+                  <option value="10-K">10-K</option>
+                  <option value="10-Q">10-Q</option>
+                </select>
+              </label>
+              <label>Kỳ báo cáo <input id="filingsPeriod" placeholder="FY2026"></label>
+              <label>Kỳ so sánh <input id="filingsOtherPeriod" placeholder="FY2027-Q1"></label>
+              <label>Ngày giới hạn công bố <input id="filingsAsOf" type="date"></label>
+              <label>Điều kiện ngày công bố
+                <select id="filingsOperator">
+                  <option value="&lt;=">Đến hết ngày</option>
+                  <option value="&lt;">Trước ngày</option>
+                  <option value="==">Đúng ngày</option>
+                </select>
+              </label>
+            </div>
+          </details>
+        </section>
+        <label id="marketTicker">
           Ticker
           <input id="tickerInput" name="ticker" autocomplete="off" spellcheck="false" placeholder="TSLA" required>
         </label>
@@ -589,13 +653,13 @@
       </form>
 
       <section class="workspace">
-        <div class="market-strip" aria-hidden="true">
+        <div id="marketStrip" class="market-strip" aria-hidden="true">
           <div class="metric"><span>Workflow</span><strong>Planner</strong></div>
           <div class="metric"><span>Execution</span><strong>Parallel</strong></div>
           <div class="metric"><span>Agents</span><strong>3 Core</strong></div>
           <div class="metric"><span>Synthesis</span><strong>Gemini</strong></div>
         </div>
-        <div id="output" class="empty-state">
+        <div id="output" class="empty-state" aria-live="polite">
           <div>
             <h2>Ready for analysis</h2>
             <p>Enter a stock ticker and your API key. The system will submit an A2A task, poll for completion, and render the agent evidence here.</p>
@@ -611,7 +675,12 @@
   </main>
 
   <script>
-    const API_BASE = "https://mutli-agent-stock.onrender.com";
+    const isLocalPreview = ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname);
+    const API_BASE = isLocalPreview ? "http://127.0.0.1:8000" : "https://mutli-agent-stock.onrender.com";
+    if (isLocalPreview) {
+      document.getElementById("backendLabel").textContent = "Backend cục bộ";
+      document.getElementById("apiEndpoint").textContent = "API: " + API_BASE;
+    }
     const POLL_INTERVAL_MS = 2000;
     const POLL_TIMEOUT_MS = 60000;
 
@@ -620,6 +689,9 @@
     const apiKeyInput = document.getElementById("apiKeyInput");
     const analyzeButton = document.getElementById("analyzeButton");
     const output = document.getElementById("output");
+    const modeControl = document.getElementById("analysisMode");
+    const modeInput = document.getElementById("modeInput");
+    const questionInput = document.getElementById("filingsQuestion");
 
     function escapeHtml(value) {
       return String(value ?? "")
@@ -648,8 +720,18 @@
       `;
     }
 
-    function setError(message) {
+    function setError(message, mode = "market") {
       output.className = "error-state";
+      if (mode === "filings_qa") {
+        const heading = document.createElement("h2");
+        const detail = document.createElement("p");
+        const wrap = document.createElement("div");
+        heading.textContent = "Không thể tra cứu báo cáo SEC";
+        detail.textContent = message;
+        wrap.append(heading, detail);
+        output.replaceChildren(wrap);
+        return;
+      }
       output.innerHTML = `
         <div>
           <h2>Analysis failed</h2>
@@ -737,8 +819,56 @@
       `;
     }
 
+    function safeSecUrl(value) {
+      const filing = /^https:\/\/(?:www\.)?sec\.gov\/Archives\/edgar\/data\/[0-9]+\/[0-9]{18}\/[A-Za-z0-9_.-]+\.(?:htm|html)(?:#[A-Za-z0-9_.:%-]+)?$/;
+      return typeof value === "string" && value === value.trim() && filing.test(value) ? value : null;
+    }
+
+    function renderFilings(data) {
+      const filings = data.data?.filings;
+      if (data.status === "failed" || filings?.schema_version !== "filings-v1") {
+        setError(data.reply || "Không đọc được kết quả tra cứu SEC.", "filings_qa");
+        return;
+      }
+      const headings = {answered: "Kết quả tra cứu SEC", refused: "Không đủ điều kiện trả lời", clarify: "Cần làm rõ câu hỏi"};
+      const node = (tag, text, className) => {
+        const element = document.createElement(tag);
+        if (text !== undefined) element.textContent = text;
+        if (className) element.className = className;
+        return element;
+      };
+      const result = node("section", undefined, "summary-card filings-result");
+      result.append(node("h2", headings[filings.status] || "Kết quả tra cứu SEC"));
+      result.append(node("pre", data.reply));
+      result.append(node("p", "Snapshot: " + filings.snapshot_id));
+      if (filings.filters_applied?.as_of) {
+        result.append(node("p", "Ngày công bố " + filings.filters_applied.as_of_operator + " " + filings.filters_applied.as_of));
+      }
+      for (const citation of filings.citations || []) {
+        const card = node("article", undefined, "analysis-card");
+        card.append(node("h3", [citation.ref_id, citation.ticker, citation.form, citation.fiscal_period].join(" · ")));
+        card.append(node("p", "Kết thúc kỳ " + citation.period_end + " · Công bố " + citation.filing_date));
+        card.append(node("p", citation.section), node("blockquote", citation.quote));
+        const url = safeSecUrl(citation.citation_url);
+        if (url) {
+          const link = node("a", "Mở báo cáo trên SEC EDGAR");
+          link.href = url;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          card.append(link);
+        }
+        result.append(card);
+      }
+      output.className = "result";
+      output.replaceChildren(result);
+    }
+
     function renderResult(task) {
       const data = getArtifactData(task);
+      if (data.synthesis?.mode === "filings_qa") {
+        renderFilings(data);
+        return;
+      }
       const price = getAgentResult(data, "price_agent");
       const news = getAgentResult(data, "news_agent");
       const sentiment = getAgentResult(data, "reddit_sentiment_agent");
@@ -782,7 +912,7 @@
       return payload;
     }
 
-    async function createTask(ticker, apiKey) {
+    async function createTask(ticker, apiKey, filings = null) {
       const body = {
         sessionId: `web-${Date.now()}`,
         message: {
@@ -799,6 +929,11 @@
         }
       };
 
+      if (filings) {
+        body.message.parts[0].text = filings.question;
+        body.metadata.mode = "filings_qa";
+        body.metadata.filters = filings.filters;
+      }
       return requestJson(`${API_BASE}/tasks`, {
         method: "POST",
         headers: {
@@ -823,7 +958,7 @@
         }
         if (task.status === "failed") {
           const data = getArtifactData(task);
-          if (["abstain", "clarify"].includes(data.synthesis?.mode)) return task;
+          if (["abstain", "clarify", "filings_qa"].includes(data.synthesis?.mode)) return task;
           throw new Error(data.error || task.metadata?.error || "Task failed.");
         }
         await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
@@ -837,27 +972,96 @@
         ? token.replace(/^[$]/, "").toUpperCase() : null;
     }
 
+    async function discoverMode() {
+      try {
+        const card = await requestJson(API_BASE + "/.well-known/agent.json");
+        modeControl.hidden = !card.skills?.some((skill) => skill.id === "filings_qa");
+      } catch {
+        modeControl.hidden = true;
+      }
+    }
+
+    function syncMode() {
+      const isFilings = modeInput.value === "filings_qa";
+      document.getElementById("marketTicker").hidden = isFilings;
+      document.getElementById("marketStrip").hidden = isFilings;
+      document.getElementById("filingsFields").hidden = !isFilings;
+      tickerInput.required = !isFilings;
+      questionInput.required = isFilings;
+      analyzeButton.textContent = isFilings ? "Tra cứu" : "Analyze";
+      output.className = "empty-state";
+      if (isFilings) {
+        output.textContent = "Nhập câu hỏi để tra cứu báo cáo SEC.";
+      } else {
+        output.innerHTML = "<div><h2>Ready for analysis</h2><p>Enter a stock ticker and your API key.</p></div>";
+      }
+    }
+
+    function readFilingsQuestion() {
+      const value = (id) => document.getElementById(id).value.trim();
+      const question = questionInput.value.trim();
+      const symbolText = value("filingsTicker");
+      const ticker = parseTicker(symbolText);
+      const form = value("filingsForm");
+      const period = value("filingsPeriod").toUpperCase();
+      const other = value("filingsOtherPeriod").toUpperCase();
+      const asOf = value("filingsAsOf");
+      if (!question) throw new Error("Hãy nhập câu hỏi về báo cáo SEC.");
+      if (symbolText && !ticker) throw new Error("Hãy nhập mã cổ phiếu hợp lệ.");
+      if (other && (!period || other === period)) throw new Error("Hãy nhập hai kỳ khác nhau để so sánh.");
+      const filters = {};
+      if (ticker) filters.ticker = ticker;
+      if (form) filters.form = form;
+      if (other) filters.periods = [period, other];
+      else if (period) filters.period = period;
+      if (asOf) {
+        filters.as_of = asOf;
+        filters.as_of_operator = value("filingsOperator");
+      }
+      return {question, filters};
+    }
+
+    if (modeControl?.hidden === true) {
+      modeInput.addEventListener("change", syncMode);
+      discoverMode();
+    }
+
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const ticker = parseTicker(tickerInput.value);
+      const isFilings = modeInput?.value === "filings_qa";
+      const mode = isFilings ? "filings_qa" : "market";
+      const ticker = isFilings ? null : parseTicker(tickerInput.value);
       const apiKey = apiKeyInput.value.trim();
 
-      if (!ticker) {
+      if (!isFilings && !ticker) {
         setError("Please enter a valid stock ticker, for example TSLA or AAPL.");
         return;
       }
       if (!apiKey) {
-        setError("Please enter your API key.");
+        setError(isFilings ? "Hãy nhập API key hiện có." : "Please enter your API key.", mode);
         return;
       }
 
-      tickerInput.value = ticker;
+      let filings = null;
+      try {
+        if (isFilings) filings = readFilingsQuestion();
+      } catch (error) {
+        setError(error.message, mode);
+        return;
+      }
+      if (!isFilings) tickerInput.value = ticker;
       analyzeButton.disabled = true;
-      analyzeButton.textContent = "Analyzing...";
-      setLoading(ticker);
+      if (modeInput) modeInput.disabled = true;
+      analyzeButton.textContent = isFilings ? "Đang tra cứu..." : "Analyzing...";
+      if (isFilings) {
+        output.className = "loading-state";
+        output.textContent = "Đang tìm bằng chứng trong báo cáo SEC...";
+      } else {
+        setLoading(ticker);
+      }
 
       try {
-        const created = await createTask(ticker, apiKey);
+        const created = await createTask(ticker, apiKey, filings);
         const taskId = created.id || created.task_id;
         if (!taskId) {
           throw new Error("Backend did not return a task id.");
@@ -865,10 +1069,11 @@
         const completed = await pollTask(taskId, apiKey);
         renderResult(completed);
       } catch (error) {
-        setError(error.message || "Unexpected error.");
+        setError(error.message || "Unexpected error.", mode);
       } finally {
         analyzeButton.disabled = false;
-        analyzeButton.textContent = "Analyze";
+        if (modeInput) modeInput.disabled = false;
+        analyzeButton.textContent = isFilings ? "Tra cứu" : "Analyze";
       }
     });
   </script>
