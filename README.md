@@ -1,9 +1,9 @@
 # Hệ thống Tư vấn Chứng khoán - Điều phối Định sẵn (Deterministic Orchestration) & Tổng hợp LLM (LLM Synthesis)
 
-Live Demo: https://bananacat12.github.io/Mutli-Agent-Stock
+Live Demo: https://bananacat12.github.io/Multi-Agent-Stock/
 
 ## Preview
-![Stock Analysis Desk](./assets/screenshot.jpeg)
+![Stock Analysis Desk](./assets/screenshot.png)
 
 ![Python](https://img.shields.io/badge/python-3.11-blue)
 [Kiểm thử offline](eval/results.md) · [Workflow CI](.github/workflows/offline.yml)
@@ -14,10 +14,9 @@ Demo URL: https://mutli-agent-stock.onrender.com
 
 ## Web Interface
 
-1. Open the live demo: https://bananacat12.github.io/Mutli-Agent-Stock
-2. Enter a stock ticker, for example `TSLA` or `AAPL`.
-3. Enter your API key.
-4. Click `Analyze` and wait for the multi-agent result.
+1. Open the live demo: https://bananacat12.github.io/Multi-Agent-Stock/
+2. Enter a stock ticker (e.g. `AAPL`, `TSLA`, `NVDA`, `BRK.B`) or click a quick-ticker chip.
+3. Click `Analyze` and wait for the multi-agent result (no API key required on the public demo).
 
 ## Architecture
 
@@ -50,7 +49,7 @@ Hệ thống được thiết kế theo các nguyên tắc kiến trúc hiện �
    - Các Agent đóng vai trò là các "Tool-based Agents" được kích hoạt và kiểm soát rõ ràng bởi Orchestrator.
 
 2. **Vai trò của các Sub-agents (Price, News, Sentiment) - Tool Wrappers bằng Code thuần**:
-   - Các Sub-agents thực chất là các hàm bọc code thuần (Tool Wrappers) thực hiện các tác vụ chuyên biệt (truy vấn giá Alpha Vantage/yfinance, thu thập tin tức từ NewsAPI, phân tích Sentiment từ Reddit).
+   - Các Sub-agents thực chất là các hàm bọc code thuần (Tool Wrappers) thực hiện các tác vụ chuyên biệt (truy vấn giá Alpha Vantage/yfinance, thu thập tin tức từ NewsAPI, phân tích Sentiment từ Reddit kèm fallback sang tiêu đề Yahoo Finance & financial lexicon cục bộ khi Reddit chặn IP cloud).
    - Chúng được thực thi hoàn toàn **song song** thông qua cơ chế bất đồng bộ `asyncio.gather()` của Python để tối ưu hóa hiệu năng.
    - Executor phân biệt nguồn trả lỗi, dữ liệu một phần và kết quả đầy đủ. Khi yêu cầu mơ hồ, ứng dụng hỏi lại mã thay vì gọi tool.
 
@@ -64,9 +63,9 @@ Hệ thống được thiết kế theo các nguyên tắc kiến trúc hiện �
 - FastAPI + Uvicorn
 - Google ADK agent definitions
 - MCP FastMCP
-- PostgreSQL + SQLAlchemy
+- PostgreSQL (Neon) + SQLAlchemy
 - Pydantic contracts
-- Alpha Vantage (fallback yfinance), NewsAPI, Reddit/Sentim
+- Alpha Vantage (fallback yfinance), NewsAPI, Reddit (fallback Yahoo Finance headlines + local lexicon)
 - Pytest
 
 ## Local Development
