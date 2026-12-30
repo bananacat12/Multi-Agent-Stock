@@ -13,7 +13,7 @@ from google import genai
 from google.adk.agents.llm_agent import Agent
 
 from .memory.store import build_context, create_task, save_message, update_task, upsert_fact
-from .observability.tracing import log_agent_event
+from .observability.tracing import get_logger, log_agent_event
 from .news.agent import create_news_agent
 from .news.tool import get_news
 from .orchestration.contracts import AgentResponse, TaskRecord, model_to_dict
@@ -411,7 +411,15 @@ async def _synthesize(user_text: str, results: list[AgentResponse]) -> tuple[str
         return fallback("no_key")
     try:
         raw = await asyncio.to_thread(_call_synthesis_llm, user_text, results)
-    except Exception:
+    except Exception as exc:
+        code = getattr(exc, "code", None)
+        if not isinstance(code, int):
+            code = getattr(exc, "status_code", None)
+        get_logger().warning(
+            "synthesis_provider_error type=%s status=%s",
+            type(exc).__name__,
+            code if isinstance(code, int) else "none",
+        )
         return fallback("provider_error")
     if not raw:
         return fallback("empty_response")

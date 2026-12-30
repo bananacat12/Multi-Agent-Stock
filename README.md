@@ -1,72 +1,72 @@
-# Hệ thống Tư vấn Chứng khoán - Điều phối Định sẵn (Deterministic Orchestration) & Tổng hợp LLM (LLM Synthesis)
+# Stock Analysis Desk — Deterministic Multi-Agent Equity Research
 
-Live Demo: https://bananacat12.github.io/Multi-Agent-Stock/
-
-## Preview
-![Stock Analysis Desk](./assets/screenshot.png)
+Live Demo: https://bananacat12.github.io/Multi-Agent-Stock/  
+Backend API: https://mutli-agent-stock.onrender.com ([`/health`](https://mutli-agent-stock.onrender.com/health))
 
 ![Python](https://img.shields.io/badge/python-3.11-blue)
-[Kiểm thử offline](eval/results.md) · [Workflow CI](.github/workflows/offline.yml)
+[Offline Eval Report](eval/results.md) · [CI Workflow](.github/workflows/offline.yml)
 
-Stock Analysis Desk điều phối các nguồn giá, tin tức và cảm xúc theo câu hỏi. Có thể chạy bộ kiểm thử offline từ thư mục gốc mà không cần API key hoặc PostgreSQL. Xem [30 kịch bản và kết quả](eval/results.md).
+![Stock Analysis Desk Preview](./assets/screenshot.png)
 
-Demo URL: https://mutli-agent-stock.onrender.com
+Stock Analysis Desk coordinates price/technical analysis, financial news, and market sentiment in parallel using a deterministic orchestrator, then synthesizes a structured verdict with strict evidence guardrails. The full offline test suite and evaluation harness run without API keys or PostgreSQL — see [30 offline scenarios and results](eval/results.md).
 
 ## Web Interface
 
 1. Open the live demo: https://bananacat12.github.io/Multi-Agent-Stock/
 2. Enter a stock ticker (e.g. `AAPL`, `TSLA`, `NVDA`, `BRK.B`) or click a quick-ticker chip.
-3. Click `Analyze` and wait for the multi-agent result (no API key required on the public demo).
+3. Click **Analyze** to submit an async A2A task and view the structured synthesis and agent evidence cards.
+
+No API key is required on the public demo (`AGENT_API_KEY` is disabled for easy testing, while still supported for self-hosted deployments).
 
 ## Architecture
 
 ```text
-Client / A2A / MCP
-        |
-        v
-FastAPI A2A Server ---- MCP FastMCP Server
-        |
-        v
-Root Workflow
-        |
-        v
-Planner -> AgentRequest contracts -> Parallel Executor
-        |                         |          |
-        v                         v          v
-  Price Tool                 News Tool   Reddit Sentiment Tool
-        \______________________|__________/
-                               v
-                      Task + Trace Store
-                         PostgreSQL
+Client / Web UI / A2A / MCP
+             |
+             v
+   FastAPI A2A Server ---- FastMCP Server (stdio / HTTP)
+             |
+             v
+       Root Workflow
+             |
+             v
+Planner -> AgentRequest contracts -> Parallel Executor (asyncio.gather)
+             |                              |                 |
+             v                              v                 v
+        Price Tool                      News Tool      Sentiment Tool
+    (Alpha Vantage /                (NewsAPI)       (Reddit + Yahoo
+        yfinance)                                    headline fallback)
+             \______________________________|_________________/
+                                            v
+                                  Structured Synthesis
+                               (Gemini + safety guardrails)
+                                            |
+                                            v
+                                  Task + Trace Store
+                                 (Neon PostgreSQL)
 ```
 
-### Chi tiết Kiến trúc Hệ thống
+### Design Principles
 
-Hệ thống được thiết kế theo các nguyên tắc kiến trúc hiện đại nhằm đảm bảo độ tin cậy và hiệu năng cao nhất:
-
-1. **Mô hình "Sweet Spot" (Tools-as-Agents với Centralized Orchestrator)**:
-   - Thay vì xây dựng các Agent tự do giao tiếp và tự đưa ra quyết định luồng (dễ dẫn đến lặp vô hạn hoặc sai lệch luồng), hệ thống sử dụng một **Centralized Orchestrator** (Bộ điều phối trung tâm) để quản lý luồng chạy xác định (Deterministic Workflow).
-   - Các Agent đóng vai trò là các "Tool-based Agents" được kích hoạt và kiểm soát rõ ràng bởi Orchestrator.
-
-2. **Vai trò của các Sub-agents (Price, News, Sentiment) - Tool Wrappers bằng Code thuần**:
-   - Các Sub-agents thực chất là các hàm bọc code thuần (Tool Wrappers) thực hiện các tác vụ chuyên biệt (truy vấn giá Alpha Vantage/yfinance, thu thập tin tức từ NewsAPI, phân tích Sentiment từ Reddit kèm fallback sang tiêu đề Yahoo Finance & financial lexicon cục bộ khi Reddit chặn IP cloud).
-   - Chúng được thực thi hoàn toàn **song song** thông qua cơ chế bất đồng bộ `asyncio.gather()` của Python để tối ưu hóa hiệu năng.
-   - Executor phân biệt nguồn trả lỗi, dữ liệu một phần và kết quả đầy đủ. Khi yêu cầu mơ hồ, ứng dụng hỏi lại mã thay vì gọi tool.
-
-3. **Tổng hợp kết quả**
-   - Trong workflow A2A, Gemini chọn verdict và thứ tự các nguồn bằng JSON. Ứng dụng xác thực tên nguồn, dựng nội dung từ tool và hiển thị ngày của báo giá. Kết quả vẫn phụ thuộc vào độ chính xác của dữ liệu nguồn và cách mô hình diễn giải chúng.
-   - Khi thiếu nguồn, thiếu key hoặc phản hồi sai cấu trúc, hệ thống hiển thị dữ liệu còn dùng được với verdict INSUFFICIENT DATA. Trạng thái tác vụ phản ánh việc thực thi tool. Các trường `synthesis.mode`, `synthesis.reason` và `synthesis.latency_ms` mô tả riêng bước tổng hợp.
+1. **Deterministic Orchestration (Tools-as-Agents):**
+   - Instead of unconstrained agent-to-agent loops (prone to latency spikes and drift), a centralized orchestrator plans a deterministic workflow and validates every step with typed Pydantic contracts (`AgentRequest` / `AgentResponse`).
+2. **Parallel Specialist Tools:**
+   - **Price & Technicals:** Alpha Vantage (with `yfinance` fallback) computing price change, EMA20, EMA50, RSI14, and trend hint.
+   - **Financial News:** Recent articles retrieved from NewsAPI.
+   - **Market Sentiment:** Reddit search as the primary source, with graceful fallback to Yahoo Finance headlines and a built-in financial lexicon when Reddit blocks cloud IPs (transparently surfaced in the response `note`).
+   - All three run concurrently via `asyncio.gather()` with per-agent timeouts and retries.
+3. **Strict Synthesis & Safety Guardrails:**
+   - The synthesis LLM returns strictly structured JSON (`{"verdict", "evidence"}`) validated against the supplied agent names — it cannot invent facts or numbers.
+   - **Abstention & conflict guards:** Missing/incomplete evidence, provider errors, or contradicting directional signals automatically fall back to `INSUFFICIENT DATA`.
+   - **Raw-output isolation & SSRF protection:** Unverified raw LLM outputs are stripped from public responses/traces, and outbound HTTP calls enforce an explicit host allowlist.
 
 ## Tech Stack
 
-- Python 3.11
-- FastAPI + Uvicorn
-- Google ADK agent definitions
-- MCP FastMCP
-- PostgreSQL (Neon) + SQLAlchemy
-- Pydantic contracts
-- Alpha Vantage (fallback yfinance), NewsAPI, Reddit (fallback Yahoo Finance headlines + local lexicon)
-- Pytest
+- **Backend & Protocols:** Python 3.11, FastAPI, Uvicorn, Pydantic, FastMCP (A2A + MCP)
+- **LLM & Orchestration:** Google GenAI (`gemini-2.5-flash`), deterministic async executor
+- **Data Sources:** Alpha Vantage (`yfinance` fallback), NewsAPI, Reddit (Yahoo Finance headline fallback + local lexicon)
+- **Storage & Deployment:** PostgreSQL (Neon), SQLAlchemy (`psycopg2-binary`), Docker Compose, Render, GitHub Pages
+- **Testing & Eval:** `pytest`, Node.js test runner (`eval/web.test.cjs`), GitHub Actions CI
 
 ## Local Development
 
@@ -76,47 +76,45 @@ Copy environment placeholders:
 Copy-Item .env.example .env
 ```
 
-Edit `.env` and set at least:
+Edit `.env` and configure the keys you need:
 
 ```env
-AGENT_API_KEY=<liên hệ để lấy API key>
-NEWS_API_KEY=<liên hệ để lấy API key>
-GOOGLE_API_KEY=<liên hệ để lấy API key>
-ALPHAVANTAGE_API_KEY=<liên hệ để lấy API key>
+DB_URL=postgresql+psycopg2://USER:PASSWORD@HOST:PORT/DATABASE
+NEWS_API_KEY=<your-key>
+GOOGLE_API_KEY=<your-key>
+ALPHAVANTAGE_API_KEY=<your-key>
+
+# Optional: enable X-API-Key authentication for self-hosted deployments
+AGENT_API_KEY=<optional-secret>
 ```
 
-The Compose file treats `.env` as optional so configuration can be parsed before secrets are created, but real runs should set the values above.
-
-Run with Docker Compose from this repository root:
+Run with Docker Compose:
 
 ```powershell
 docker compose up --build
 ```
 
-Check health:
+Check health and submit an A2A task:
 
 ```powershell
 curl http://localhost:8000/health
-```
 
-Call A2A:
-
-```powershell
 curl -X POST http://localhost:8000/tasks `
   -H "Content-Type: application/json" `
-  -H "X-API-Key: <liên hệ để lấy API key>" `
-  -d "{\"sessionId\":\"demo\",\"message\":{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"Analyze TSLA\"}]}}"
+  -d "{\"sessionId\":\"demo\",\"message\":{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"Analyze AAPL\"}]}}"
 ```
 
-## MCP
+*(If `AGENT_API_KEY` is set, include `-H "X-API-Key: <your-secret>"`.)*
 
-MCP is included as a separate entrypoint. Run stdio locally:
+## MCP Server
+
+Run over stdio:
 
 ```powershell
 python -m my_agent.mcp_server
 ```
 
-Run MCP streamable HTTP as a separate service:
+Run over streamable HTTP:
 
 ```powershell
 $env:MCP_TRANSPORT="streamable-http"
@@ -124,41 +122,35 @@ $env:MCP_PORT="8001"
 python -m my_agent.mcp_server
 ```
 
-MCP tools require the `api_key` argument when `AGENT_API_KEY` is set.
+MCP tools require the `api_key` argument only when `AGENT_API_KEY` is configured.
 
-## Render Deploy
+## Render Deployment
 
-1. Push this repository to GitHub.
-2. Go to Render -> New -> Web Service -> Deploy from GitHub.
-3. Select the repository.
-4. Add a Render PostgreSQL service.
-5. Set environment variables on the app service:
+1. Create a Web Service on Render connected to this repository.
+2. Provision a PostgreSQL database (Render Postgres or Neon) using the `postgresql+psycopg2://` SQLAlchemy URL format.
+3. Configure environment variables:
 
 ```env
-DB_URL=<Render Postgres SQLAlchemy URL>
-AGENT_API_KEY=<liên hệ để lấy API key>
-NEWS_API_KEY=<liên hệ để lấy API key>
-GOOGLE_API_KEY=<liên hệ để lấy API key>
-ALPHAVANTAGE_API_KEY=<liên hệ để lấy API key>
+DB_URL=<postgresql+psycopg2://USER:PASSWORD@HOST:PORT/DATABASE>
+NEWS_API_KEY=<your-key>
+GOOGLE_API_KEY=<your-key>
+ALPHAVANTAGE_API_KEY=<your-key>
 GOOGLE_GENAI_USE_VERTEXAI=0
 ROOT_SYNTHESIS_MODEL=gemini-2.5-flash
 A2A_ENABLE_PUSH=0
 A2A_PUBLIC_URL=https://mutli-agent-stock.onrender.com
 RATE_LIMIT_REQUESTS=60
 RATE_LIMIT_WINDOW_SECONDS=60
+
+# Optional: omit to keep the demo public
+# AGENT_API_KEY=<your-secret>
 ```
 
-6. Deploy and check `/health`.
+4. Deploy and verify `/health`.
 
-If Render gives a PostgreSQL URL in `postgresql://...` format, use SQLAlchemy's PostgreSQL driver format if needed:
+## Tests & Evaluation
 
-```text
-postgresql+psycopg2://USER:PASSWORD@HOST:PORT/DATABASE
-```
-
-## Tests
-
-Chạy từ thư mục gốc với Python 3.12 và Node.js 20 trở lên.
+Requires Python 3.11+ and Node.js 20+:
 
 ```powershell
 python -m venv .venv
@@ -169,4 +161,4 @@ node --test eval/web.test.cjs
 .\.venv\Scripts\python.exe -m eval.run --out reports/offline-v2.json
 ```
 
-Bộ đánh giá dùng dữ liệu mô phỏng. Xem [phạm vi và cách đọc chỉ số](eval/results.md). Bộ test MCP sử dụng FastMCP thuộc MCP SDK 1.x.
+The offline evaluation suite runs on deterministic fixtures — see [eval/results.md](eval/results.md) for methodology and metric definitions.
