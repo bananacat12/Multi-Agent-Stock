@@ -226,6 +226,34 @@ def _synthesis_api_key() -> str | None:
     return os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
 
 
+_SAFE_PROVIDER_ERROR_STATUSES = {
+    "ABORTED",
+    "ALREADY_EXISTS",
+    "CANCELLED",
+    "DATA_LOSS",
+    "DEADLINE_EXCEEDED",
+    "FAILED_PRECONDITION",
+    "INTERNAL",
+    "INVALID_ARGUMENT",
+    "NOT_FOUND",
+    "PERMISSION_DENIED",
+    "RESOURCE_EXHAUSTED",
+    "OUT_OF_RANGE",
+    "UNAUTHENTICATED",
+    "UNAVAILABLE",
+    "UNIMPLEMENTED",
+    "UNKNOWN",
+}
+
+
+def _safe_provider_error_status(error: Exception) -> str:
+    """Return only a known provider status enum, never provider error text."""
+    status = getattr(error, "status", None)
+    if isinstance(status, str) and status.upper() in _SAFE_PROVIDER_ERROR_STATUSES:
+        return status.upper()
+    return "unknown"
+
+
 def _call_synthesis_llm(user_text: str, results: list[AgentResponse]) -> str | None:
     evidence = {r.agent_name: r.data.get("text") for r in results}
     prompt = (
@@ -416,9 +444,10 @@ async def _synthesize(user_text: str, results: list[AgentResponse]) -> tuple[str
         if not isinstance(code, int):
             code = getattr(exc, "status_code", None)
         get_logger().warning(
-            "synthesis_provider_error type=%s status=%s",
+            "synthesis_provider_error type=%s status=%s provider_status=%s",
             type(exc).__name__,
             code if isinstance(code, int) else "none",
+            _safe_provider_error_status(exc),
         )
         return fallback("provider_error")
     if not raw:

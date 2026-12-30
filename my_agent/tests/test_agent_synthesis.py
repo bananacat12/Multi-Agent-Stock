@@ -1,7 +1,11 @@
+import io
+import logging
+
 import pytest
 
-from my_agent.agent import _summarize_results
+from my_agent.agent import _safe_provider_error_status, _summarize_results, _synthesize
 from my_agent.orchestration.contracts import AgentResponse
+from my_agent.observability.tracing import JsonFormatter
 
 
 def response(agent_name="price_agent"):
@@ -15,6 +19,45 @@ def response(agent_name="price_agent"):
         data={"text": "TSLA: price=100 USD, change=1.00%, trend=Uptrend"},
         latency_ms=10,
     )
+
+
+def test_safe_provider_error_status_allows_known_enum_only():
+    assert _safe_provider_error_status(Exception()) == "unknown"
+    error_type = type("ProviderError", (Exception,), {"status": "INVALID_ARGUMENT"})
+    assert _safe_provider_error_status(error_type()) == "INVALID_ARGUMENT"
+    error_type = type("ProviderError", (Exception,), {"status": "permission_denied"})
+    assert _safe_provider_error_status(error_type()) == "PERMISSION_DENIED"
+    error_type = type("ProviderError", (Exception,), {"status": "secret-bearing-provider-message"})
+    assert _safe_provider_error_status(error_type()) == "unknown"
+
+
+@pytest.mark.asyncio
+async def test_synthesis_provider_log_contains_only_safe_status(monkeypatch):
+    class ProviderError(Exception):
+        code = 400
+        status = "INVALID_ARGUMENT"
+        message = "private provider detail"
+        details = {"error": {"message": "private provider detail"}}
+
+    def fail(*args, **kwargs):
+        raise ProviderError("private provider detail")
+
+    monkeypatch.setenv("GOOGLE_API_KEY", "test-key")
+    monkeypatch.setattr("my_agent.agent._call_synthesis_llm", fail)
+    stream = io.StringIO()
+    logger = logging.Logger("test_synthesis_provider_log")
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(JsonFormatter())
+    logger.addHandler(handler)
+    monkeypatch.setattr("my_agent.agent.get_logger", lambda: logger)
+
+    _, mode, reason, _ = await _synthesize("analyze TSLA", [response()])
+    logged = stream.getvalue()
+
+    assert mode == "fallback"
+    assert reason == "provider_error"
+    assert "type=ProviderError status=400 provider_status=INVALID_ARGUMENT" in logged
+    assert "private provider detail" not in logged
 
 
 @pytest.mark.asyncio
