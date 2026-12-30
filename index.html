@@ -178,7 +178,7 @@
 
     .form {
       display: grid;
-      grid-template-columns: minmax(150px, 0.8fr) minmax(220px, 1.4fr) auto;
+      grid-template-columns: minmax(220px, 1fr) auto;
       gap: 12px;
       padding: 18px;
       border-bottom: 1px solid var(--line-soft);
@@ -581,10 +581,6 @@
           Ticker
           <input id="tickerInput" name="ticker" autocomplete="off" spellcheck="false" placeholder="TSLA" required>
         </label>
-        <label>
-          API key
-          <input id="apiKeyInput" name="apiKey" type="password" autocomplete="off" placeholder="Enter your X-API-Key" required>
-        </label>
         <button id="analyzeButton" type="submit">Analyze</button>
       </form>
 
@@ -598,7 +594,7 @@
         <div id="output" class="empty-state">
           <div>
             <h2>Ready for analysis</h2>
-            <p>Enter a stock ticker and your API key. The system will submit an A2A task, poll for completion, and render the agent evidence here.</p>
+            <p>Enter a stock ticker. The system will submit an A2A task, poll for completion, and render the agent evidence here.</p>
           </div>
         </div>
       </section>
@@ -617,7 +613,6 @@
 
     const form = document.getElementById("analysisForm");
     const tickerInput = document.getElementById("tickerInput");
-    const apiKeyInput = document.getElementById("apiKeyInput");
     const analyzeButton = document.getElementById("analyzeButton");
     const output = document.getElementById("output");
 
@@ -782,7 +777,7 @@
       return payload;
     }
 
-    async function createTask(ticker, apiKey) {
+    async function createTask(ticker) {
       const body = {
         sessionId: `web-${Date.now()}`,
         message: {
@@ -802,21 +797,16 @@
       return requestJson(`${API_BASE}/tasks`, {
         method: "POST",
         headers: {
-          "Content-Type": "application/json",
-          "X-API-Key": apiKey
+          "Content-Type": "application/json"
         },
         body: JSON.stringify(body)
       });
     }
 
-    async function pollTask(taskId, apiKey) {
+    async function pollTask(taskId) {
       const started = Date.now();
       while (Date.now() - started < POLL_TIMEOUT_MS) {
-        const task = await requestJson(`${API_BASE}/tasks/${encodeURIComponent(taskId)}`, {
-          headers: {
-            "X-API-Key": apiKey
-          }
-        });
+        const task = await requestJson(`${API_BASE}/tasks/${encodeURIComponent(taskId)}`);
 
         if (["completed", "partial"].includes(task.status)) {
           return task;
@@ -840,14 +830,9 @@
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const ticker = parseTicker(tickerInput.value);
-      const apiKey = apiKeyInput.value.trim();
 
       if (!ticker) {
         setError("Please enter a valid stock ticker, for example TSLA or AAPL.");
-        return;
-      }
-      if (!apiKey) {
-        setError("Please enter your API key.");
         return;
       }
 
@@ -857,12 +842,12 @@
       setLoading(ticker);
 
       try {
-        const created = await createTask(ticker, apiKey);
+        const created = await createTask(ticker);
         const taskId = created.id || created.task_id;
         if (!taskId) {
           throw new Error("Backend did not return a task id.");
         }
-        const completed = await pollTask(taskId, apiKey);
+        const completed = await pollTask(taskId);
         renderResult(completed);
       } catch (error) {
         setError(error.message || "Unexpected error.");

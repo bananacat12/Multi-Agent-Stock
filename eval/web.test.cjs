@@ -20,8 +20,8 @@ test("web sends an explicit symbol and renders an abstention from a failed task"
     }
   });
   vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], context);
-  const task = await context.createTask("BRK.B", "offline");
-  context.renderResult(await context.pollTask(task.id, "offline"));
+  const task = await context.createTask("BRK.B");
+  context.renderResult(await context.pollTask(task.id));
   assert.match(output.innerHTML, /abstain \/ no_evidence/);
   assert.match(output.innerHTML, /No evidence &lt;test&gt;/);
 });
@@ -33,7 +33,6 @@ test("ticker validation preserves the entire symbol or rejects the submission", 
   const elements = {
     analysisForm: {addEventListener(_, handler) { submit = handler; }},
     tickerInput: ticker,
-    apiKeyInput: {value: "offline"},
     output: {}
   };
   let calls = 0;
@@ -51,4 +50,51 @@ test("ticker validation preserves the entire symbol or rejects the submission", 
     assert.match(elements.output.innerHTML, /valid stock ticker/);
   }
   assert.equal(calls, 0);
+});
+
+test("Analyze creates a task and polls without sending X-API-Key", async () => {
+  const html = readFileSync(join(__dirname, "../index.html"), "utf8");
+  assert.doesNotMatch(html, /apiKeyInput|X-API-Key/i);
+
+  let submit;
+  const elements = {
+    analysisForm: {addEventListener(_, handler) { submit = handler; }},
+    tickerInput: {value: "tsla"},
+    analyzeButton: {disabled: false, textContent: "Analyze"},
+    output: {}
+  };
+  const requests = [];
+  const context = vm.createContext({
+    document: {getElementById: id => elements[id] || {}},
+    fetch: async (url, options = {}) => {
+      requests.push({url, options});
+      if (options.method === "POST") {
+        return {ok: true, text: async () => JSON.stringify({id: "task-123"})};
+      }
+      return {
+        ok: true,
+        text: async () => JSON.stringify({
+          id: "task-123",
+          status: "completed",
+          artifacts: [{data: {reply: "TSLA synthesis ready", status: "completed"}}]
+        })
+      };
+    }
+  });
+
+  vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], context);
+  await submit({preventDefault() {}});
+
+  assert.equal(requests.length, 2);
+  assert.match(requests[0].url, /\/tasks$/);
+  assert.equal(requests[0].options.method, "POST");
+  assert.match(requests[1].url, /\/tasks\/task-123$/);
+  for (const req of requests) {
+    const headerNames = Object.keys(req.options.headers || {}).map(name => name.toLowerCase());
+    assert.ok(!headerNames.includes("x-api-key"));
+  }
+  assert.equal(elements.tickerInput.value, "TSLA");
+  assert.equal(elements.analyzeButton.disabled, false);
+  assert.equal(elements.analyzeButton.textContent, "Analyze");
+  assert.match(elements.output.innerHTML, /TSLA synthesis ready/);
 });
