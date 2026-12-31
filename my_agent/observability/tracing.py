@@ -12,7 +12,10 @@ class JsonFormatter(logging.Formatter):
             "message": record.getMessage(),
             "logger": record.name,
         }
-        for key in ("trace_id", "task_id", "agent", "status", "latency_ms", "reason"):
+        for key in (
+            "trace_id", "task_id", "agent", "status", "latency_ms", "reason", "stage",
+            "retriever", "snapshot_id", "qa_ms", "queue_ms", "citation_count", "outcome", "error_code",
+        ):
             value = getattr(record, key, None)
             if value is not None:
                 payload[key] = value

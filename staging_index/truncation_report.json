@@ -1,0 +1,9 @@
+{
+  "max_observed_tokens": 264,
+  "max_seq_length": 512,
+  "model_name": "intfloat/multilingual-e5-small",
+  "revision": "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+  "total_chunks": 477,
+  "truncated_chunks": [],
+  "truncated_count": 0
+}

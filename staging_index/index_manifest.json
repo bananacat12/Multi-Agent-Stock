@@ -1,0 +1,31 @@
+{
+  "bm25_config": {
+    "algorithm": "bm25_okapi",
+    "b": 0.75,
+    "k1": 1.5,
+    "tie_break": "ascending_chunk_id",
+    "tokenizer": "unicode_nfkc_lower_word_v1"
+  },
+  "chunk_count": 477,
+  "corpus_sha256": "75488e095c9283b7729f9799315d943ca0fb1b96cbd4b675e523a4e5c756b665",
+  "dense_config": {
+    "algorithm": "dense_cosine",
+    "device": "cpu",
+    "max_seq_length": 512,
+    "model_name": "intfloat/multilingual-e5-small",
+    "normalize_embeddings": true,
+    "passage_prefix": "passage: ",
+    "query_prefix": "query: ",
+    "revision": "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+    "tie_break": "ascending_chunk_id"
+  },
+  "files": {
+    "bm25.json": "4ab075dbdd79d9139ff0b5ed5831a463c401249166439957e3cd38ecf1e326a9",
+    "chunks.jsonl": "83e4dd26277326aad74714b012975480ed5bf56b7aba6a6eff5085d8cc122b60",
+    "dense_embeddings.npy": "a186d46d6ecadb06e537899f3b93ba28aa5858ce7e6211239591e3665c07d569",
+    "truncation_report.json": "7c6ce132af0efc6d10c41439ae42f5a011859f88203e903659e0df65f50cda1a"
+  },
+  "index_version": "phase3-local-v1",
+  "parser_version": "sec-html-mda-v1",
+  "table_policy": "excluded_tables_prose_only"
+}

@@ -41,6 +41,10 @@
       box-sizing: border-box;
     }
 
+    [hidden] {
+      display: none !important;
+    }
+
     body {
       min-height: 100vh;
       margin: 0;
@@ -94,7 +98,7 @@
     }
 
     .subtitle {
-      max-width: 640px;
+      max-width: 660px;
       margin: 0;
       color: var(--muted);
       font-size: 15px;
@@ -145,6 +149,46 @@
       align-items: end;
     }
 
+    .mode-row {
+      grid-column: 1 / -1;
+      max-width: 280px;
+    }
+
+    .filings-fields {
+      grid-column: 1 / -1;
+      display: grid;
+      gap: 12px;
+    }
+
+    .filings-hint {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .filings-fields details {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      background: var(--bg);
+    }
+
+    .filings-fields summary {
+      cursor: pointer;
+      color: var(--text-secondary);
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .filings-filters {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+
     label {
       display: grid;
       gap: 7px;
@@ -156,26 +200,48 @@
       text-transform: uppercase;
     }
 
-    input {
+    input,
+    select,
+    textarea {
       width: 100%;
-      min-height: 46px;
       border: 1px solid var(--border-strong);
       border-radius: 9px;
-      padding: 0 14px;
       color: var(--text);
       outline: none;
       background: var(--surface);
-      font: 600 15px "IBM Plex Mono", monospace;
-      letter-spacing: 0.03em;
+      font-family: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 14px;
       transition: border-color 150ms ease, box-shadow 150ms ease;
     }
 
-    input::placeholder {
+    input,
+    select {
+      min-height: 44px;
+      padding: 0 13px;
+    }
+
+    #tickerInput {
+      min-height: 46px;
+      padding: 0 14px;
+      font: 600 15px "IBM Plex Mono", monospace;
+      letter-spacing: 0.03em;
+    }
+
+    textarea {
+      padding: 12px 14px;
+      line-height: 1.5;
+      resize: vertical;
+    }
+
+    input::placeholder,
+    textarea::placeholder {
       color: #94a3b8;
       font-weight: 400;
     }
 
-    input:focus {
+    input:focus,
+    select:focus,
+    textarea:focus {
       border-color: var(--accent);
       box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.09);
     }
@@ -363,6 +429,47 @@
       padding: 20px 22px;
       background: var(--surface);
       box-shadow: var(--shadow-card);
+    }
+
+    .filings-result {
+      display: grid;
+      gap: 12px;
+    }
+
+    .filings-result pre {
+      margin: 0;
+      white-space: pre-wrap;
+      color: var(--text-secondary);
+      font: 500 14px/1.6 "Space Grotesk", sans-serif;
+    }
+
+    .filings-result p {
+      margin: 0;
+      color: var(--muted);
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 12px;
+    }
+
+    .filings-result blockquote {
+      margin: 8px 0;
+      padding: 10px 14px;
+      border-left: 3px solid var(--link-border);
+      border-radius: 0 8px 8px 0;
+      background: var(--bg);
+      color: var(--text-secondary);
+      font-size: 13px;
+      line-height: 1.55;
+    }
+
+    .filings-result a {
+      color: var(--link);
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 12px;
+      text-decoration: none;
+    }
+
+    .filings-result a:hover {
+      text-decoration: underline;
     }
 
     .summary-head {
@@ -759,7 +866,8 @@
     }
 
     @media (max-width: 920px) {
-      .sections {
+      .sections,
+      .filings-filters {
         grid-template-columns: 1fr;
       }
     }
@@ -796,24 +904,68 @@
       <section class="brand" aria-labelledby="title">
         <div class="eyebrow">Multi-Agent Equity Research</div>
         <h1 id="title">Stock Analysis Desk</h1>
-        <p class="subtitle">Deterministic orchestration across price action, financial news, and market sentiment — synthesized with strict evidence guardrails.</p>
+        <p class="subtitle">Deterministic orchestration across price action, financial news, market sentiment, and verified SEC filings — synthesized with strict evidence guardrails.</p>
       </section>
       <div class="status-pill" aria-label="Backend status">
         <span class="dot"></span>
-        Render API live
+        <span id="backendLabel">Render API live</span>
       </div>
     </header>
 
     <section class="console" aria-label="Stock analysis console">
       <div class="search-bar">
         <form id="analysisForm" class="form">
-          <label>
+          <label id="analysisMode" class="mode-row" hidden>
+            Research mode
+            <select id="modeInput">
+              <option value="market">Market Analysis</option>
+              <option value="filings_qa">SEC Filings QA (RAG)</option>
+            </select>
+          </label>
+
+          <section id="filingsFields" class="filings-fields" hidden>
+            <label>
+              SEC filings question
+              <textarea id="filingsQuestion" rows="3" maxlength="1000" placeholder="Ask about verified MD&amp;A figures in the SEC filings snapshot..."></textarea>
+            </label>
+            <div class="quick-tickers" aria-label="Sample SEC questions">
+              <span class="quick-label">Try SEC QA:</span>
+              <button type="button" class="chip" data-sec-sample="aapl-tax">AAPL FY2026-Q2 repatriation tax</button>
+            </div>
+            <p class="filings-hint">Queries verified SEC 10-K / 10-Q MD&amp;A filings with literal verbatim citations and EDGAR links.</p>
+            <details>
+              <summary>Optional filters</summary>
+              <div class="filings-filters">
+                <label>Ticker <input id="filingsTicker" placeholder="AAPL" autocomplete="off"></label>
+                <label>Form
+                  <select id="filingsForm">
+                    <option value="">Any form</option>
+                    <option value="10-K">10-K</option>
+                    <option value="10-Q">10-Q</option>
+                  </select>
+                </label>
+                <label>Fiscal period <input id="filingsPeriod" placeholder="FY2026-Q2"></label>
+                <label>Comparison period <input id="filingsOtherPeriod" placeholder="FY2027-Q1"></label>
+                <label>Filing cutoff date <input id="filingsAsOf" type="date"></label>
+                <label>Date operator
+                  <select id="filingsOperator">
+                    <option value="&lt;=">On or before</option>
+                    <option value="&lt;">Before</option>
+                    <option value="==">Exact date</option>
+                  </select>
+                </label>
+              </div>
+            </details>
+          </section>
+
+          <label id="marketTicker">
             Ticker symbol
             <input id="tickerInput" name="ticker" autocomplete="off" spellcheck="false" placeholder="e.g. AAPL, TSLA, NVDA, BRK.B" required>
           </label>
           <button id="analyzeButton" type="submit">Analyze</button>
         </form>
-        <div class="quick-tickers" aria-label="Sample tickers">
+
+        <div id="quickTickers" class="quick-tickers" aria-label="Sample tickers">
           <span class="quick-label">Try:</span>
           <button type="button" class="chip" data-ticker="AAPL">AAPL</button>
           <button type="button" class="chip" data-ticker="TSLA">TSLA</button>
@@ -824,15 +976,15 @@
       </div>
 
       <section class="workspace">
-        <div id="output" class="empty-state">
+        <div id="output" class="empty-state" aria-live="polite">
           <div>
             <h2>Ready for equity analysis</h2>
             <p>Enter a stock ticker above to run parallel price, news, and sentiment agents and synthesize a decision-ready brief.</p>
             <div class="pipeline-pills" aria-hidden="true">
               <span class="pipeline-pill">Planner → Parallel</span>
               <span class="pipeline-pill">3 Specialist Agents</span>
+              <span class="pipeline-pill">SEC Filings RAG</span>
               <span class="pipeline-pill">Abstention Guardrails</span>
-              <span class="pipeline-pill">A2A Async Tasks</span>
             </div>
           </div>
         </div>
@@ -846,7 +998,12 @@
   </main>
 
   <script>
-    const API_BASE = "https://mutli-agent-stock.onrender.com";
+    const isLocalPreview = ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname);
+    const API_BASE = isLocalPreview ? "http://127.0.0.1:8000" : "https://mutli-agent-stock.onrender.com";
+    if (isLocalPreview) {
+      const label = document.getElementById("backendLabel");
+      if (label) label.textContent = "Local API";
+    }
     const POLL_INTERVAL_MS = 2000;
     const POLL_TIMEOUT_MS = 60000;
 
@@ -854,12 +1011,27 @@
     const tickerInput = document.getElementById("tickerInput");
     const analyzeButton = document.getElementById("analyzeButton");
     const output = document.getElementById("output");
+    const modeControl = document.getElementById("analysisMode");
+    const modeInput = document.getElementById("modeInput");
+    const questionInput = document.getElementById("filingsQuestion");
 
     if (typeof document.querySelectorAll === "function") {
       document.querySelectorAll(".chip[data-ticker]").forEach((chip) => {
         chip.addEventListener("click", () => {
           tickerInput.value = chip.getAttribute("data-ticker") || "";
           tickerInput.focus();
+        });
+      });
+      document.querySelectorAll(".chip[data-sec-sample]").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          if (questionInput) {
+            questionInput.value = "How much did Apple pay for the remaining deemed repatriation tax payable during the first six months of fiscal 2026?";
+          }
+          const ft = document.getElementById("filingsTicker");
+          const fp = document.getElementById("filingsPeriod");
+          if (ft) ft.value = "AAPL";
+          if (fp) fp.value = "FY2026-Q2";
+          if (questionInput) questionInput.focus();
         });
       });
     }
@@ -928,8 +1100,18 @@
       `;
     }
 
-    function setError(message) {
+    function setError(message, mode = "market") {
       output.className = "error-state";
+      if (mode === "filings_qa") {
+        const heading = document.createElement("h2");
+        const detail = document.createElement("p");
+        const wrap = document.createElement("div");
+        heading.textContent = "Unable to query SEC filings";
+        detail.textContent = message;
+        wrap.append(heading, detail);
+        output.replaceChildren(wrap);
+        return;
+      }
       output.innerHTML = `
         <div>
           <h2>Analysis failed</h2>
@@ -1093,8 +1275,60 @@
       `;
     }
 
+    function safeSecUrl(value) {
+      const filing = /^https:\/\/(?:www\.)?sec\.gov\/Archives\/edgar\/data\/[0-9]+\/[0-9]{18}\/[A-Za-z0-9_.-]+\.(?:htm|html)(?:#[A-Za-z0-9_.:%-]+)?$/;
+      return typeof value === "string" && value === value.trim() && filing.test(value) ? value : null;
+    }
+
+    function renderFilings(data) {
+      const filings = data.data?.filings;
+      if (data.status === "failed" || filings?.schema_version !== "filings-v1") {
+        setError(data.reply || "Could not parse SEC filings result.", "filings_qa");
+        return;
+      }
+      const headings = {
+        answered: "SEC Filings Answer",
+        refused: "Insufficient Filing Evidence",
+        clarify: "Clarification Needed"
+      };
+      const node = (tag, text, className) => {
+        const element = document.createElement(tag);
+        if (text !== undefined) element.textContent = text;
+        if (className) element.className = className;
+        return element;
+      };
+      const result = node("section", undefined, "summary-card filings-result");
+      result.append(node("h2", headings[filings.status] || "SEC Filings Answer"));
+      result.append(node("pre", data.reply));
+      result.append(node("p", "Snapshot: " + filings.snapshot_id));
+      if (filings.filters_applied?.as_of) {
+        result.append(node("p", "Filing date " + filings.filters_applied.as_of_operator + " " + filings.filters_applied.as_of));
+      }
+      for (const citation of filings.citations || []) {
+        const card = node("article", undefined, "analysis-card");
+        card.append(node("h3", [citation.ref_id, citation.ticker, citation.form, citation.fiscal_period].join(" · ")));
+        card.append(node("p", "Period end " + citation.period_end + " · Filed " + citation.filing_date));
+        card.append(node("p", citation.section), node("blockquote", citation.quote));
+        const url = safeSecUrl(citation.citation_url);
+        if (url) {
+          const link = node("a", "Open filing on SEC EDGAR");
+          link.href = url;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          card.append(link);
+        }
+        result.append(card);
+      }
+      output.className = "result";
+      output.replaceChildren(result);
+    }
+
     function renderResult(task) {
       const data = getArtifactData(task);
+      if (data.synthesis?.mode === "filings_qa") {
+        renderFilings(data);
+        return;
+      }
       const price = getAgentResult(data, "price_agent");
       const news = getAgentResult(data, "news_agent");
       const sentiment = getAgentResult(data, "reddit_sentiment_agent");
@@ -1158,7 +1392,7 @@
       return payload;
     }
 
-    async function createTask(ticker) {
+    async function createTask(ticker, filings = null) {
       const body = {
         sessionId: `web-${Date.now()}`,
         message: {
@@ -1174,6 +1408,12 @@
           source: "index.html"
         }
       };
+
+      if (filings) {
+        body.message.parts[0].text = filings.question;
+        body.metadata.mode = "filings_qa";
+        body.metadata.filters = filings.filters;
+      }
 
       return requestJson(`${API_BASE}/tasks`, {
         method: "POST",
@@ -1194,7 +1434,7 @@
         }
         if (task.status === "failed") {
           const data = getArtifactData(task);
-          if (["abstain", "clarify"].includes(data.synthesis?.mode)) return task;
+          if (["abstain", "clarify", "filings_qa"].includes(data.synthesis?.mode)) return task;
           throw new Error(data.error || task.metadata?.error || "Task failed.");
         }
         await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
@@ -1208,22 +1448,95 @@
         ? token.replace(/^[$]/, "").toUpperCase() : null;
     }
 
+    async function discoverMode() {
+      try {
+        const card = await requestJson(API_BASE + "/.well-known/agent.json");
+        modeControl.hidden = !card.skills?.some((skill) => skill.id === "filings_qa");
+      } catch {
+        modeControl.hidden = true;
+      }
+    }
+
+    function syncMode() {
+      const isFilings = modeInput.value === "filings_qa";
+      const marketTicker = document.getElementById("marketTicker");
+      const quickTickers = document.getElementById("quickTickers");
+      const filingsFields = document.getElementById("filingsFields");
+      if (marketTicker) marketTicker.hidden = isFilings;
+      if (quickTickers) quickTickers.hidden = isFilings;
+      if (filingsFields) filingsFields.hidden = !isFilings;
+      tickerInput.required = !isFilings;
+      if (questionInput) questionInput.required = isFilings;
+      analyzeButton.textContent = isFilings ? "Query SEC" : "Analyze";
+      output.className = "empty-state";
+      if (isFilings) {
+        output.textContent = "Enter a question to search verified SEC 10-K / 10-Q filings.";
+      } else {
+        output.innerHTML = "<div><h2>Ready for equity analysis</h2><p>Enter a stock ticker above to run parallel price, news, and sentiment agents.</p></div>";
+      }
+    }
+
+    function readFilingsQuestion() {
+      const value = (id) => (document.getElementById(id)?.value || "").trim();
+      const question = questionInput.value.trim();
+      const symbolText = value("filingsTicker");
+      const ticker = parseTicker(symbolText);
+      const formName = value("filingsForm");
+      const period = value("filingsPeriod").toUpperCase();
+      const other = value("filingsOtherPeriod").toUpperCase();
+      const asOf = value("filingsAsOf");
+      if (!question) throw new Error("Please enter a question about SEC filings.");
+      if (symbolText && !ticker) throw new Error("Please enter a valid stock ticker.");
+      if (other && (!period || other === period)) throw new Error("Please enter two distinct fiscal periods to compare.");
+      const filters = {};
+      if (ticker) filters.ticker = ticker;
+      if (formName) filters.form = formName;
+      if (other) filters.periods = [period, other];
+      else if (period) filters.period = period;
+      if (asOf) {
+        filters.as_of = asOf;
+        filters.as_of_operator = value("filingsOperator");
+      }
+      return { question, filters };
+    }
+
+    if (modeControl?.hidden === true) {
+      modeInput.addEventListener("change", syncMode);
+      discoverMode();
+    }
+
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const ticker = parseTicker(tickerInput.value);
+      const isFilings = modeInput?.value === "filings_qa";
+      const mode = isFilings ? "filings_qa" : "market";
+      const ticker = isFilings ? null : parseTicker(tickerInput.value);
 
-      if (!ticker) {
+      if (!isFilings && !ticker) {
         setError("Please enter a valid stock ticker, for example TSLA or AAPL.");
         return;
       }
 
-      tickerInput.value = ticker;
+      let filings = null;
+      try {
+        if (isFilings) filings = readFilingsQuestion();
+      } catch (error) {
+        setError(error.message, mode);
+        return;
+      }
+
+      if (!isFilings) tickerInput.value = ticker;
       analyzeButton.disabled = true;
-      analyzeButton.textContent = "Analyzing...";
-      setLoading(ticker);
+      if (modeInput) modeInput.disabled = true;
+      analyzeButton.textContent = isFilings ? "Querying SEC..." : "Analyzing...";
+      if (isFilings) {
+        output.className = "loading-state";
+        output.textContent = "Searching verified SEC filings for literal evidence...";
+      } else {
+        setLoading(ticker);
+      }
 
       try {
-        const created = await createTask(ticker);
+        const created = await createTask(ticker, filings);
         const taskId = created.id || created.task_id;
         if (!taskId) {
           throw new Error("Backend did not return a task id.");
@@ -1231,10 +1544,11 @@
         const completed = await pollTask(taskId);
         renderResult(completed);
       } catch (error) {
-        setError(error.message || "Unexpected error.");
+        setError(error.message || "Unexpected error.", mode);
       } finally {
         analyzeButton.disabled = false;
-        analyzeButton.textContent = "Analyze";
+        if (modeInput) modeInput.disabled = false;
+        analyzeButton.textContent = isFilings ? "Query SEC" : "Analyze";
       }
     });
   </script>

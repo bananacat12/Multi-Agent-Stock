@@ -15,6 +15,7 @@ RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir -r /app/my_agent/requirements.txt
 
 COPY my_agent /app/my_agent
+COPY staging_index /app/staging_index
 
 EXPOSE 8000
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from threading import Lock
 from typing import Any
 
 from sqlalchemy import text
@@ -9,13 +10,19 @@ from ..db.core import get_engine, init_db
 from ..orchestration.contracts import AgentRequest, AgentResponse, TaskRecord, model_to_dict
 
 _db_initialized = False
+_db_init_lock = Lock()
+
+
+class DuplicateTaskError(Exception):
+    pass
 
 
 def ensure_db_init() -> None:
     global _db_initialized
-    if not _db_initialized:
-        init_db()
-        _db_initialized = True
+    with _db_init_lock:
+        if not _db_initialized:
+            init_db()
+            _db_initialized = True
 
 
 def _json(value: Any) -> str:
@@ -24,20 +31,16 @@ def _json(value: Any) -> str:
 
 def sanitize_task_output(output: Any) -> Any:
     """Return a copy of task output without legacy/untrusted raw_output fields."""
-    if not isinstance(output, dict):
-        return output
-    cleaned = {k: v for k, v in output.items() if k != "raw_output"}
-    synthesis = cleaned.get("synthesis")
-    if isinstance(synthesis, dict) and "raw_output" in synthesis:
-        cleaned["synthesis"] = {k: v for k, v in synthesis.items() if k != "raw_output"}
-    return cleaned
+    if isinstance(output, dict):
+        return {key: sanitize_task_output(value) for key, value in output.items() if key != "raw_output"}
+    if isinstance(output, list):
+        return [sanitize_task_output(value) for value in output]
+    return output
 
 
 def sanitize_task_row(row: dict[str, Any]) -> dict[str, Any]:
     """Return a copy of a task record dict with its output sanitized for external reads."""
-    if "output" not in row:
-        return dict(row)
-    return {**row, "output": sanitize_task_output(row.get("output"))}
+    return sanitize_task_output(row)
 
 
 def _truncate(content: str, limit: int = 1000) -> str:
@@ -123,38 +126,53 @@ def get_facts(session_id: str) -> dict[str, str]:
 def create_task(task: TaskRecord) -> None:
     ensure_db_init()
     with get_engine().begin() as conn:
-        conn.execute(
+        inserted = conn.execute(
             text(
                 """INSERT INTO tasks(task_id, conversation_id, trace_id, status, input, output, error)
                    VALUES (:task_id, :conversation_id, :trace_id, :status, CAST(:input AS JSONB),
                            CAST(:output AS JSONB), :error)
-                   ON CONFLICT (task_id) DO UPDATE
-                   SET status=EXCLUDED.status, input=EXCLUDED.input, output=EXCLUDED.output,
-                       error=EXCLUDED.error, updated_at=NOW()"""
+                   ON CONFLICT (task_id) DO NOTHING
+                   RETURNING task_id"""
             ),
             {
                 "task_id": task.task_id,
                 "conversation_id": task.conversation_id,
                 "trace_id": task.trace_id,
                 "status": task.status,
-                "input": _json(task.input),
+                "input": _json(sanitize_task_output(task.input)),
                 "output": _json(sanitize_task_output(task.output)),
                 "error": task.error,
             },
-        )
+        ).first()
+        if inserted is None:
+            raise DuplicateTaskError(task.task_id)
 
 
-def update_task(task_id: str, status: str, output: dict[str, Any] | None = None, error: str | None = None) -> None:
+def update_task(
+    task_id: str, status: str, output: dict[str, Any] | None = None, error: str | None = None,
+    *, trace_id: str | None = None, filings_audit: dict[str, Any] | None = None,
+) -> None:
     ensure_db_init()
     with get_engine().begin() as conn:
-        conn.execute(
-            text(
-                """UPDATE tasks
-                   SET status=:status, output=CAST(:output AS JSONB), error=:error, updated_at=NOW()
-                   WHERE task_id=:task_id"""
-            ),
-            {"task_id": task_id, "status": status, "output": _json(sanitize_task_output(output)), "error": error},
-        )
+        params = {"task_id": task_id, "status": status, "output": _json(sanitize_task_output(output)),
+                  "error": error, "trace_id": trace_id}
+        sql = """UPDATE tasks
+                 SET status=:status, output=CAST(:output AS JSONB), error=:error, updated_at=NOW()
+                 WHERE task_id=:task_id"""
+        if trace_id is not None:
+            params["previous"] = "submitted" if status == "working" else "working"
+            sql += " AND trace_id=:trace_id AND status=:previous"
+        result = conn.execute(text(sql), params)
+        if filings_audit is not None and result.rowcount:
+            conn.execute(
+                text("""INSERT INTO agent_traces(trace_id, task_id, agent_name, input, output,
+                                                status, latency_ms, error)
+                        VALUES (:trace_id, :task_id, 'filings_qa', '{}'::jsonb, CAST(:audit AS JSONB),
+                                :trace_status, :latency_ms, :error)"""),
+                {**params, "audit": _json(sanitize_task_output(filings_audit)),
+                 "trace_status": "error" if error else "success",
+                 "latency_ms": filings_audit["latency_ms"]},
+            )
 
 
 def get_task(task_id: str) -> dict[str, Any] | None:
@@ -175,7 +193,7 @@ def get_task(task_id: str) -> dict[str, Any] | None:
         "conversation_id": row[1],
         "trace_id": row[2],
         "status": row[3],
-        "input": row[4],
+        "input": sanitize_task_output(row[4]),
         "output": sanitize_task_output(row[5]),
         "error": row[6],
         "created_at": row[7].isoformat(),
@@ -200,8 +218,8 @@ def get_agent_traces(task_id: str) -> list[dict[str, Any]]:
             "trace_id": row[0],
             "task_id": row[1],
             "agent_name": row[2],
-            "input": row[3],
-            "output": row[4],
+            "input": sanitize_task_output(row[3]),
+            "output": sanitize_task_output(row[4]),
             "status": row[5],
             "latency_ms": row[6],
             "token_count": row[7],
@@ -232,8 +250,8 @@ def save_agent_trace(request: AgentRequest, response: AgentResponse) -> None:
                 "trace_id": response.trace_id,
                 "task_id": response.task_id,
                 "agent_name": response.agent_name,
-                "input": _json(model_to_dict(request)),
-                "output": _json(model_to_dict(response)),
+                "input": _json(sanitize_task_output(model_to_dict(request))),
+                "output": _json(sanitize_task_output(model_to_dict(response))),
                 "status": response.status,
                 "latency_ms": response.latency_ms,
                 "token_count": response.token_count,

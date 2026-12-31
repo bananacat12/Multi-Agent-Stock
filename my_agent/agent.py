@@ -12,12 +12,15 @@ from typing import Any
 from google import genai
 from google.adk.agents.llm_agent import Agent
 
-from .memory.store import build_context, create_task, save_message, update_task, upsert_fact
+from .memory.store import (
+    DuplicateTaskError, build_context, create_task, sanitize_task_output, save_message, update_task, upsert_fact,
+)
 from .observability.tracing import get_logger, log_agent_event
 from .news.agent import create_news_agent
 from .news.tool import get_news
 from .orchestration.contracts import AgentResponse, TaskRecord, model_to_dict
 from .orchestration.executor import AgentExecutor
+from .orchestration.filings_request import FilingsError, task_mode, validate_filings_request
 from .orchestration.planner import build_plan, sanitize_user_text
 from .price.agent import create_price_agent
 from .price.tool import SUPPORTED_CURRENCIES, get_price
@@ -520,14 +523,73 @@ async def _summarize_results(user_text: str, results: list[AgentResponse]) -> st
     return reply
 
 
+async def ready_filings_service():
+    if os.getenv("STOCK_RAG_ENABLED", "0") != "1":
+        raise FilingsError("filings_disabled")
+    try:
+        from .rag.service import filings_service
+    except ImportError:
+        raise FilingsError("filings_unavailable") from None
+    return filings_service, await filings_service.ready()
+
+
+async def _run_filings(task: TaskRecord, question: str, filters: dict[str, Any]) -> dict[str, Any]:
+    started = time.perf_counter()
+    await asyncio.to_thread(update_task, task.task_id, "working", trace_id=task.trace_id)
+    output: dict[str, Any] = {
+        "task_id": task.task_id, "trace_id": task.trace_id, "agent_results": [],
+    }
+    audit: dict[str, Any] = {"stage": "qa", "retriever": "bm25", "citation_count": 0}
+    error = None
+    try:
+        service, approved = await ready_filings_service()
+        audit["snapshot_id"] = approved.snapshot_id
+        result = await service.answer(question, filters)
+        output.update(status="completed", reply=result.reply, data={"filings": result.filings})
+        audit.update(
+            outcome=result.filings["status"], citation_count=len(result.filings["citations"]),
+            qa_ms=round(result.qa_ms, 3), queue_ms=round(result.queue_ms, 3),
+        )
+    except FilingsError as exc:
+        error = str(exc)
+        audit.update(outcome="failed", error_code=error)
+        reply = {
+            "filings_timeout": "Truy vấn báo cáo SEC đã hết thời gian xử lý.",
+            "filings_busy": "Hệ thống đang xử lý các câu hỏi SEC khác. Vui lòng thử lại.",
+            "filings_disabled": "Chế độ hỏi báo cáo SEC đang tắt.",
+            "filings_unavailable": "Chỉ mục báo cáo SEC chưa sẵn sàng.",
+        }.get(error, "Không thể xác minh kết quả truy vấn báo cáo SEC.")
+        output.update(status="failed", error=error, reply=reply)
+
+    latency = round((time.perf_counter() - started) * 1000)
+    audit["latency_ms"] = latency
+    output["synthesis"] = {"mode": "filings_qa", "latency_ms": latency}
+    await asyncio.to_thread(
+        update_task, task.task_id, output["status"], output, error, trace_id=task.trace_id, filings_audit=audit,
+    )
+    log_agent_event(task.trace_id, task.task_id, "filings_qa", audit["outcome"], latency, audit)
+    return output
+
+
 async def handle_user_message_v2_async(
     conversation_id: str,
     text: str,
     meta: dict[str, Any] | None = None,
     task_id: str | None = None,
     trace_id: str | None = None,
+    *,
+    task_already_created: bool = False,
 ) -> dict[str, Any]:
-    clean_text = sanitize_user_text(text)
+    mode = task_mode(meta)
+    filters = {}
+    if mode == "filings_qa":
+        clean_text, metadata = validate_filings_request(text, meta)
+        filters = metadata.validated_filters()
+        meta = metadata.model_dump(exclude_none=True, exclude_unset=True)
+        if filters:
+            meta["filters"] = filters
+    else:
+        clean_text = sanitize_user_text(text)
     task_kwargs: dict[str, Any] = {
         "conversation_id": conversation_id,
         "input": {"text": clean_text, "meta": meta or {}},
@@ -537,8 +599,14 @@ async def handle_user_message_v2_async(
     if trace_id:
         task_kwargs["trace_id"] = trace_id
     task = TaskRecord(**task_kwargs)
+    if mode == "filings_qa":
+        if not task_already_created:
+            await ready_filings_service()
+            await asyncio.to_thread(create_task, task)
+        return await _run_filings(task, clean_text, filters)
     try:
-        create_task(task)
+        if not task_already_created:
+            create_task(task)
         save_message(conversation_id, "user", clean_text, {**(meta or {}), "task_id": task.task_id, "trace_id": task.trace_id})
         context = build_context(conversation_id, limit=5)
         requests = build_plan(
@@ -573,7 +641,9 @@ async def handle_user_message_v2_async(
         }
         update_task(task.task_id, status, output)
         save_message(conversation_id, "assistant", reply, {**(meta or {}), "task_id": task.task_id, "trace_id": task.trace_id})
-        return output
+        return sanitize_task_output(output)
+    except DuplicateTaskError:
+        raise
     except Exception:
         error = "workflow_error"
         reply = f"System Error: agent workflow failed - {error}"
