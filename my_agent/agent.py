@@ -21,6 +21,7 @@ from .orchestration.executor import AgentExecutor
 from .orchestration.planner import build_plan, sanitize_user_text
 from .price.agent import create_price_agent
 from .price.tool import SUPPORTED_CURRENCIES, get_price
+from .security.http_client import safe_post
 from .sentiment.agent import create_sentiment_agent
 from .sentiment.tool import reddit_social_sentiment
 
@@ -222,8 +223,16 @@ def _render(results: list[AgentResponse], verdict: str, *, fallback: bool) -> st
     return "\n".join(lines)
 
 
-def _synthesis_api_key() -> str | None:
+def _deepseek_api_key() -> str | None:
+    return os.getenv("DEEPSEEK_API_KEY")
+
+
+def _gemini_api_key() -> str | None:
     return os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
+
+
+def _synthesis_api_key() -> str | None:
+    return _deepseek_api_key() or _gemini_api_key()
 
 
 _SAFE_PROVIDER_ERROR_STATUSES = {
@@ -254,9 +263,9 @@ def _safe_provider_error_status(error: Exception) -> str:
     return "unknown"
 
 
-def _call_synthesis_llm(user_text: str, results: list[AgentResponse]) -> str | None:
+def _build_synthesis_prompt(user_text: str, results: list[AgentResponse]) -> str:
     evidence = {r.agent_name: r.data.get("text") for r in results}
-    prompt = (
+    return (
         'Return a JSON object with exactly two fields: "verdict" and "evidence". '
         'Choose BUY, HOLD, SELL or INSUFFICIENT DATA. Use INSUFFICIENT DATA if any of price, '
         'news or sentiment is missing, insufficient or conflicting. '
@@ -265,7 +274,39 @@ def _call_synthesis_llm(user_text: str, results: list[AgentResponse]) -> str | N
         f'User request: {json.dumps(user_text, ensure_ascii=False)}\n'
         f'Subagent results JSON: {json.dumps(evidence, ensure_ascii=False)}'
     )
-    client = genai.Client(api_key=_synthesis_api_key())
+
+
+def _call_deepseek_synthesis(prompt: str, api_key: str) -> str | None:
+    model = os.getenv("DEEPSEEK_SYNTHESIS_MODEL", "deepseek-chat").strip() or "deepseek-chat"
+    response = safe_post(
+        "https://api.deepseek.com/chat/completions",
+        json={
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "response_format": {"type": "json_object"},
+            "max_tokens": 256,
+            "temperature": 0,
+        },
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        timeout=20,
+        allow_redirects=False,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    choices = payload.get("choices") or []
+    text = choices[0].get("message", {}).get("content") if choices else None
+    return text.strip() if isinstance(text, str) and text.strip() else None
+
+
+def _call_synthesis_llm(user_text: str, results: list[AgentResponse]) -> str | None:
+    prompt = _build_synthesis_prompt(user_text, results)
+    deepseek_key = _deepseek_api_key()
+    if deepseek_key:
+        return _call_deepseek_synthesis(prompt, deepseek_key)
+    client = genai.Client(api_key=_gemini_api_key())
     response = client.models.generate_content(
         model=os.getenv("ROOT_SYNTHESIS_MODEL", "gemini-2.5-flash"),
         contents=prompt,
@@ -443,6 +484,8 @@ async def _synthesize(user_text: str, results: list[AgentResponse]) -> tuple[str
         code = getattr(exc, "code", None)
         if not isinstance(code, int):
             code = getattr(exc, "status_code", None)
+        if not isinstance(code, int):
+            code = getattr(getattr(exc, "response", None), "status_code", None)
         get_logger().warning(
             "synthesis_provider_error type=%s status=%s provider_status=%s",
             type(exc).__name__,

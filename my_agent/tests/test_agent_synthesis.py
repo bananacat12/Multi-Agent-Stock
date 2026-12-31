@@ -78,6 +78,7 @@ async def test_summarize_results_uses_llm_when_api_key_exists(monkeypatch):
             assert api_key == "test-key"
             self.models = FakeModels()
 
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     monkeypatch.setenv("GOOGLE_API_KEY", "test-key")
     monkeypatch.setenv("ROOT_SYNTHESIS_MODEL", "test-model")
     monkeypatch.setattr("my_agent.agent.genai.Client", FakeClient)
@@ -89,7 +90,39 @@ async def test_summarize_results_uses_llm_when_api_key_exists(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_summarize_results_uses_deepseek_when_configured(monkeypatch):
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "choices": [
+                    {"message": {"content": '{"verdict":"INSUFFICIENT DATA","evidence":["price_agent"]}'}}
+                ]
+            }
+
+    def fake_post(url, *, json, headers, timeout, allow_redirects):
+        assert url == "https://api.deepseek.com/chat/completions"
+        assert json["model"] == "deepseek-chat"
+        assert json["response_format"] == {"type": "json_object"}
+        assert headers["Authorization"] == "Bearer ds-test-key"
+        assert allow_redirects is False
+        return FakeResponse()
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "ds-test-key")
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.setattr("my_agent.agent.safe_post", fake_post)
+
+    reply = await _summarize_results("analyze TSLA", [response()])
+
+    assert reply.startswith("Verdict: INSUFFICIENT DATA\nEvidence:")
+    assert "TSLA: price=100 USD" in reply
+
+
+@pytest.mark.asyncio
 async def test_summarize_results_falls_back_without_api_key(monkeypatch):
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 

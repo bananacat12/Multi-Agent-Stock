@@ -5,6 +5,7 @@ from urllib.parse import urlparse
 import requests
 
 ALLOWED_HOSTS = {
+    "api.deepseek.com",
     "newsapi.org",
     "www.reddit.com",
     "sentim-api.herokuapp.com",
