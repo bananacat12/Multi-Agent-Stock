@@ -167,3 +167,9 @@ node --test eval/web.test.cjs eval/web.phase3d.test.cjs
 ```
 
 The offline evaluation suite runs on deterministic fixtures — see [eval/results.md](eval/results.md) for methodology and metric definitions.
+
+### Verification Summary
+
+- **Production branch (`main`):** `196/196` pytest tests and `6/6` Node.js web tests (`eval/web.test.cjs`, `eval/web.phase3d.test.cjs`) passing offline without external API calls or PostgreSQL.
+- **SEC Filings RAG public boundary & Dev/Pilot checks (R13 audit):** `43/43` public-boundary contract cases verified (`11` answered, `17` refused, `2` clarify, `13` validation-blocked; `10/10` period-delta calculations matched) and `31`-case Dev/Pilot smoke check (`29/31` API/QA parity, `26/31` gold match).
+- **Scope note:** These figures reflect deterministic regression, contract, and Dev/Pilot checks rather than an unseen holdout benchmark; official holdout collection and independent blind adjudication remain gated separately.
