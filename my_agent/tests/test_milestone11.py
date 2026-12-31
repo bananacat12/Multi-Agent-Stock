@@ -456,3 +456,30 @@ def test_yfinance_history_runs_cookie_redirect_through_guarded_transport(monkeyp
         assert any("/v8/finance/chart/" in url for url in requested)
     finally:
         tool.price_cache.clear()
+
+
+@pytest.mark.parametrize(
+    ("peer", "host", "cf", "xff", "expected"),
+    [
+        ("10.1.1.1", "test.onrender.com", "1.1.1.1", "1.1.1.1, 10.1.2.3", "1.1.1.1"),
+        ("172.20.1.1", "test.onrender.com", "1.1.1.1", "1.1.1.1", "1.1.1.1"),
+        ("10.1.1.1", "test.onrender.com", "8.8.8.8", "8.8.8.8", "8.8.8.8"),
+        ("10.1.1.1", "test.onrender.com", "1.1.1.1", "8.8.8.8, 1.1.1.1", "render-ingress"),
+        ("10.1.1.1", "test.onrender.com", "10.0.0.1", "10.0.0.1", "render-ingress"),
+        ("10.1.1.1", "test.onrender.com", "", "", "render-ingress"),
+        ("10.1.1.1", "other.onrender.com", "1.1.1.1", "1.1.1.1", "render-ingress"),
+        ("8.8.8.8", "test.onrender.com", "1.1.1.1", "1.1.1.1", "8.8.8.8"),
+    ],
+)
+def test_render_peer_uses_consistent_edge_headers(monkeypatch, peer, host, cf, xff, expected):
+    from starlette.requests import Request
+    from my_agent.security.client_identity import anonymous_peer
+
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setenv("RENDER_EXTERNAL_HOSTNAME", "test.onrender.com")
+    request = Request({
+        "type": "http", "path": "/", "client": (peer, 12345),
+        "headers": [(b"host", host.encode()), (b"cf-connecting-ip", cf.encode()),
+                    (b"x-forwarded-for", xff.encode())],
+    })
+    assert anonymous_peer(request) == expected

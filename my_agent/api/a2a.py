@@ -31,6 +31,7 @@ from ..memory.store import (
 from ..orchestration.contracts import TaskRecord
 from ..orchestration.filings_request import FilingsError, task_mode, validate_filings_request
 from ..security.auth import extract_bearer_token, is_auth_enabled, verify_api_key
+from ..security.client_identity import anonymous_peer
 from ..observability.tracing import get_logger
 from ..orchestration.planner import sanitize_user_text
 from ..security.rate_limit import RateLimitExceeded, check_rate_limit, int_setting, rate_limit_window_seconds
@@ -66,8 +67,7 @@ def require_api_key(
     candidate = x_api_key or extract_bearer_token(authorization)
     if not verify_api_key(candidate):
         raise HTTPException(status_code=401, detail="Invalid or missing API key.")
-    peer = request.client.host if request.client else "unknown"
-    identity = "authenticated" if is_auth_enabled() else f"anonymous:{peer}"
+    identity = "authenticated" if is_auth_enabled() else f"anonymous:{anonymous_peer(request)}"
     request.state.client_identity = identity
     route = request.scope["route"].path
     category = "sse" if route.endswith("/events") else "tasks" if request.method == "POST" else "poll"
@@ -318,6 +318,7 @@ def _acquire_slot(identity: str) -> None:
             raise HTTPException(429, "stream_capacity", headers={"Retry-After": "2"})
         _slots[identity] = count + 1
         _slot_count += 1
+        get_logger().info("sse_slot_acquired", extra={"active_sse_slots": _slot_count})
 
 
 class _TaskStream(StreamingResponse):
@@ -346,6 +347,7 @@ class _TaskStream(StreamingResponse):
                         _slots[self.identity] = remaining
                     else:
                         del _slots[self.identity]
+                    get_logger().info("sse_slot_released", extra={"active_sse_slots": _slot_count})
 
 
 async def _read_live(loader, task_id: str, execute=run_db):

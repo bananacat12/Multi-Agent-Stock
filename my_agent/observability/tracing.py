@@ -14,7 +14,7 @@ class JsonFormatter(logging.Formatter):
         }
         for key in (
             "trace_id", "task_id", "agent", "status", "latency_ms", "reason", "stage",
-            "retriever", "snapshot_id", "qa_ms", "queue_ms", "citation_count", "outcome", "error_code",
+            "retriever", "snapshot_id", "qa_ms", "queue_ms", "citation_count", "outcome", "error_code", "active_sse_slots",
         ):
             value = getattr(record, key, None)
             if value is not None:

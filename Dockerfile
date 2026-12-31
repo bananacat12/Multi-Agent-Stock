@@ -19,4 +19,4 @@ COPY staging_index /app/staging_index
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "uvicorn my_agent.api.a2a:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "uvicorn my_agent.api.a2a:app --no-proxy-headers --host 0.0.0.0 --port ${PORT:-8000}"]
