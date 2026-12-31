@@ -79,7 +79,7 @@ def test_price_tool_success_shape(monkeypatch):
             })
         return FakeResponse({})
 
-    monkeypatch.setattr(price_tool.requests, "get", mock_get)
+    monkeypatch.setattr("my_agent.security.http_client.requests.get", mock_get)
 
     result = price_tool.get_price("TSLA")
 

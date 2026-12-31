@@ -54,9 +54,8 @@ def _run_custom_workflow(question: str, price_payload: dict, news_payload: dict,
             return result
 
     with ExitStack() as stack:
-        for name in ("create_task", "save_message", "update_task", "upsert_fact"):
-            stack.enter_context(patch.object(agent, name))
-        stack.enter_context(patch.object(agent, "build_context", return_value={"facts": {}}))
+        for name in ("create_task", "save_message", "update_task"):
+            stack.enter_context(patch.object(agent, name, return_value=None))
         stack.enter_context(patch.object(executor, "save_agent_trace"))
         stack.enter_context(patch.object(agent, "_synthesis_api_key", return_value="offline-placeholder"))
         stack.enter_context(patch.object(agent, "get_price", return_value=price_payload))

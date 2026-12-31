@@ -17,6 +17,8 @@ from typing import Iterator
 import requests
 import urllib3
 
+from ..security.http_client import safe_get
+
 
 class SnapshotTransactionError(ValueError):
     """Base error for snapshot publication, lock contention, or transfer stream integrity failures."""
@@ -157,22 +159,29 @@ def download_and_verify_filing(
     - Never relies solely on Content-Length or private `_fp_bytes_read` to assert compressed stream integrity.
     - Returns canonical decoded HTML bytes (preserving frozen manifest SHA-256).
     """
-    getter = http_get or requests.get
+    from .public_contract import SEC_URL
+
+    if SEC_URL.fullmatch(url) is None or "#" in url:
+        raise SnapshotTransactionError("Invalid SEC download destination")
+    getter = http_get or safe_get
     try:
         if _supports_stream_kwarg(getter):
             resp = getter(url, headers=headers, timeout=timeout, stream=True)
         else:
             resp = getter(url, headers=headers, timeout=timeout)
+        if 300 <= getattr(resp, "status_code", 200) < 400:
+            resp.close()
+            raise SnapshotTransactionError("SEC download redirect blocked")
         resp.raise_for_status()
     except (
         requests.exceptions.ContentDecodingError,
         requests.exceptions.ChunkedEncodingError,
         zlib.error,
         EOFError,
-    ) as exc:
-        raise SnapshotTransactionError(
-            f"Partial or corrupted download stream for {doc_id} from {url}: {exc}"
-        ) from exc
+    ):
+        raise SnapshotTransactionError(f"Partial or corrupted download stream for {doc_id}") from None
+    except requests.exceptions.RequestException:
+        raise SnapshotTransactionError("SEC download failed") from None
 
     raw_headers = getattr(resp, "headers", None) or {}
     cl_header = _header_ci(raw_headers, "content-length")

@@ -133,7 +133,7 @@ def quote_source(monkeypatch):
                                                index=pd.to_datetime(["2025-06-01", "2025-06-02"]))
     ticker.history_metadata = {}
     ticker.fast_info = {}
-    monkeypatch.setattr(price.yf, "Ticker", lambda _: ticker)
+    monkeypatch.setattr(price.yf, "Ticker", lambda _, **kwargs: ticker)
     yield ticker
     price.price_cache.clear()
 
@@ -157,7 +157,7 @@ def test_mismatched_overview_uses_fallback(monkeypatch, quote_source):
     quote, overview = Mock(), Mock()
     quote.json.return_value = {"Global Quote": {"01. symbol": "SHOP.TO"}}
     overview.json.return_value = {"Symbol": "SHOP", "Currency": "USD"}
-    monkeypatch.setattr(price.requests, "get", Mock(side_effect=[quote, overview]))
+    monkeypatch.setattr("my_agent.security.http_client.requests.get", Mock(side_effect=[quote, overview]))
     assert price.get_price("SHOP.TO")["data"]["snapshot"]["currency"] == "CAD"
 
 
@@ -169,10 +169,8 @@ async def test_exception_detail_never_reaches_trace_output_or_task(monkeypatch, 
     monkeypatch.setattr(executor, "log_agent_event", logger)
     monkeypatch.setattr(agent, "log_agent_event", logger)
     monkeypatch.setattr(agent, "create_task", Mock())
-    monkeypatch.setattr(agent, "upsert_fact", Mock())
     monkeypatch.setattr(agent, "update_task", tasks)
     monkeypatch.setattr(agent, "save_message", messages)
-    monkeypatch.setattr(agent, "build_context", Mock(return_value={}))
     monkeypatch.setattr(agent, "get_price", Mock(side_effect=RuntimeError(marker)))
     async def skip_wait(_):
         pass
@@ -181,7 +179,7 @@ async def test_exception_detail_never_reaches_trace_output_or_task(monkeypatch, 
     assert result["status"] == "failed"
     assert trace.call_args.args[1].error == "tool_execution_error"
     assert trace.call_args.args[1].trace_id == "safe"
-    monkeypatch.setattr(agent, "build_context", Mock(side_effect=RuntimeError(marker)))
+    monkeypatch.setattr(agent, "save_message", Mock(side_effect=RuntimeError(marker)))
     other = await agent.handle_user_message_v2_async("c", "price TSLA")
     assert other["error"] == "workflow_error"
     for item in (result, other, trace.mock_calls, tasks.mock_calls, messages.mock_calls,
@@ -224,12 +222,19 @@ def test_insufficient_history_does_not_invent_change(quote_source):
 @pytest.mark.asyncio
 async def test_context_tracks_explicit_selection_only_in_same_session(monkeypatch):
     sessions = {}
-    for name in ("create_task", "save_message", "update_task"):
+    for name in ("save_message", "update_task"):
         monkeypatch.setattr(agent, name, Mock())
     monkeypatch.setattr(executor, "save_agent_trace", Mock())
     monkeypatch.setattr(agent, "_synthesis_api_key", lambda: None)
-    monkeypatch.setattr(agent, "build_context", lambda session, **kw: {"facts": sessions.get(session, {})})
-    monkeypatch.setattr(agent, "upsert_fact", lambda session, k, v: sessions.setdefault(session, {}).update({k: v}))
+    from my_agent.orchestration.planner import extract_ticker
+
+    def accept(task):
+        ticker = extract_ticker(task.input["text"])
+        if ticker:
+            sessions.setdefault(task.conversation_id, {})["ticker"] = ticker
+        return dict(sessions.get(task.conversation_id, {}))
+
+    monkeypatch.setattr(agent, "create_task", accept)
     monkeypatch.setattr(agent, "get_price", lambda symbol, *_: run.fixture("P", symbol, {"errors": "", "degraded": ""}))
     news_stub = Mock(return_value=run.fixture("N", "AAPL", {"errors": "", "degraded": ""}))
     monkeypatch.setattr(agent, "get_news", news_stub)
@@ -248,3 +253,23 @@ async def test_context_tracks_explicit_selection_only_in_same_session(monkeypatc
     news_stub.return_value = run.fixture("N", "TSLA", {"errors": "", "degraded": ""})
     await agent.handle_user_message_v2_async("first", "any news?")
     news_stub.assert_called_with("TSLA", 3)
+
+
+def test_yahoo_history_cutoff_uses_utc(monkeypatch, quote_source):
+    from datetime import datetime, timezone
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            assert tz is timezone.utc
+            return datetime(2025, 6, 2, 23, 30, tzinfo=tz)
+
+    monkeypatch.setattr(price, "datetime", Clock)
+    monkeypatch.setattr(agent, "datetime", Clock)
+    quote_source.history_metadata = {"currency": "CAD"}
+    quote_source.history.return_value = pd.DataFrame(
+        {"Close": [100., 101., 999.]}, index=pd.to_datetime(["2025-06-01", "2025-06-02", "2025-06-03"]),
+    )
+    result = price.get_price("SHOP.TO")
+    assert result["data"]["snapshot"]["timestamp"] == "2025-06-02"
+    assert agent._tool_output("price_agent", "SHOP.TO", result)["tool_result"]["status"] == "success"

@@ -74,7 +74,10 @@ async def test_summarize_results_uses_llm_when_api_key_exists(monkeypatch):
             return Result()
 
     class FakeClient:
-        def __init__(self, api_key):
+        def __init__(self, api_key, *, vertexai, http_options):
+            assert vertexai is False
+            assert http_options.base_url == "https://generativelanguage.googleapis.com"
+            assert http_options.client_args["follow_redirects"] is False
             assert api_key == "test-key"
             self.models = FakeModels()
 

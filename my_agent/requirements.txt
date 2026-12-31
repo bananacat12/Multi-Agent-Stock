@@ -14,6 +14,7 @@ pandas
 numpy
 beautifulsoup4>=4.12,<5
 yfinance
+curl_cffi
 pytest
 pytest-asyncio
 psycopg2-binary

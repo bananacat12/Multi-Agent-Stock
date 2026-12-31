@@ -148,9 +148,8 @@ def replay(case, profile, raw, provider_error=False):
             return result
 
     with ExitStack() as stack:
-        for name in ("create_task", "save_message", "update_task", "upsert_fact"):
-            stack.enter_context(patch.object(agent, name))
-        stack.enter_context(patch.object(agent, "build_context", return_value={"facts": {}}))
+        for name in ("create_task", "save_message", "update_task"):
+            stack.enter_context(patch.object(agent, name, return_value=None))
         stack.enter_context(patch.object(executor, "save_agent_trace"))
         stack.enter_context(patch.object(agent, "_synthesis_api_key", return_value="offline-placeholder"))
         for code, name in zip(TOOLS, ("get_price", "get_news", "reddit_social_sentiment")):

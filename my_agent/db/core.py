@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import os
+from threading import Lock
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.pool import QueuePool
 
@@ -11,23 +12,33 @@ load_dotenv()
 
 DB_URL = os.getenv("DB_URL")
 _engine: Engine | None = None
+_engine_lock = Lock()
 
 
 def get_engine() -> Engine:
     """Create the database engine lazily so imports do not require DB_URL."""
     global _engine
-    if _engine is None:
-        db_url = os.getenv("DB_URL") or DB_URL
-        if not db_url:
-            raise RuntimeError("Missing DB_URL in .env")
-        _engine = create_engine(
-            db_url,
-            poolclass=QueuePool,
-            pool_size=5,
-            max_overflow=10,
-            pool_pre_ping=True,
-        )
+    with _engine_lock:
+        if _engine is None:
+            db_url = os.getenv("DB_URL") or DB_URL
+            if not db_url:
+                raise RuntimeError("Missing DB_URL in .env")
+            engine = create_engine(
+                db_url,
+                poolclass=QueuePool,
+                pool_size=5,
+                max_overflow=10,
+                pool_pre_ping=True,
+                pool_timeout=5,
+                connect_args={"connect_timeout": 5},
+            )
+            event.listen(engine, "begin", _set_transaction_timeouts)
+            _engine = engine
     return _engine
+
+
+def _set_transaction_timeouts(connection) -> None:
+    connection.exec_driver_sql("SET LOCAL statement_timeout = 5000; SET LOCAL lock_timeout = 3000")
 
 
 SQL_INIT = """

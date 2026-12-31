@@ -2,17 +2,65 @@ from __future__ import annotations
 
 import math
 import os
+from datetime import date, datetime, timezone
+from threading import Lock
+from time import monotonic
 from typing import Any, Dict, Literal
+from urllib.parse import urljoin
 
 import pandas as pd
-import requests
 import yfinance as yf
 from cachetools import TTLCache, cached
+from curl_cffi.requests import Session
 
+from ..security.http_client import safe_get, validate_destination
 from ..orchestration.contracts import model_to_dict, normalize_tool_result
+from ..orchestration.planner import SYMBOL
 
 price_cache = TTLCache(maxsize=100, ttl=300)
 AV_BASE = "https://www.alphavantage.co/query"
+
+_YAHOO_HOSTS = frozenset({
+    "fc.yahoo.com", "query1.finance.yahoo.com", "query2.finance.yahoo.com",
+    "guce.yahoo.com", "consent.yahoo.com", "finance.yahoo.com",
+})
+
+
+class _YahooSession(Session):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._request_lock = Lock()
+
+    def request(self, method, url, **kwargs):
+        method = method.upper()
+        follow = kwargs.get("allow_redirects") is not False and method in {"GET", "HEAD"}
+        timeout = kwargs.get("timeout") or 10
+        deadline = monotonic() + timeout
+        if not self._request_lock.acquire(timeout=timeout):
+            raise TimeoutError("Yahoo request queue deadline exceeded")
+        try:
+            for hop in range(4):
+                validate_destination(url, _YAHOO_HOSTS)
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("Yahoo request deadline exceeded")
+                response = super().request(method, url, **{
+                    **kwargs, "allow_redirects": False, "timeout": remaining,
+                })
+                location = response.headers.get("location")
+                if not follow or response.status_code not in {301, 302, 303, 307, 308} or not location:
+                    return response
+                if hop == 3:
+                    raise PermissionError("Yahoo redirect limit exceeded")
+                url = urljoin(response.url or url, location)
+                # The cookie jar determines which cookies apply to the new URL.
+                # Never carry per-request headers, credentials or payload across a hop.
+                kwargs = {}
+        finally:
+            self._request_lock.release()
+
+
+_yahoo_session = _YahooSession(impersonate="chrome")
 
 Interval = Literal["1d"]
 Period = Literal["1mo", "3mo"]
@@ -33,10 +81,49 @@ def rsi(series: pd.Series, period: int = 14) -> pd.Series:
     return rsi_series
 
 
+def _build_price_series(
+    dates: list[str],
+    close: pd.Series,
+    ema20_series: pd.Series,
+    ema50_series: pd.Series,
+    max_points: int = 45,
+) -> list[dict[str, Any]]:
+    points: list[dict[str, Any]] = []
+    start = max(0, len(dates) - max_points)
+    for idx in range(start, len(dates)):
+        c_val = round(float(close.iloc[idx]), 4)
+        e20_val = round(float(ema20_series.iloc[idx]), 4)
+        e50_val = round(float(ema50_series.iloc[idx]), 4)
+        if all(math.isfinite(x) and x > 0 for x in (c_val, e20_val, e50_val)):
+            points.append({
+                "date": str(dates[idx]),
+                "close": c_val,
+                "ema20": e20_val,
+                "ema50": e50_val,
+            })
+    return points if len(points) == len(dates) - start else []
+
+
 # Preserve case: GBp (pence) must never be silently interpreted as GBP.
 SUPPORTED_CURRENCIES = frozenset(
     "USD CAD VND EUR GBP HKD JPY AUD SGD CHF CNY KRW TWD INR THB NZD BRL MXN SEK NOK DKK ZAR".split()
 )
+
+
+def _trading_day(value: str) -> date:
+    day = date.fromisoformat(value)
+    if day.isoformat() != value:
+        raise ValueError("Invalid history date")
+    return day
+
+
+def _historical_close(value: Any) -> float:
+    if isinstance(value, bool):
+        raise ValueError("Invalid historical close")
+    amount = float(value)
+    if not math.isfinite(amount) or not 0 < amount < 1e100:
+        raise ValueError("Invalid historical close")
+    return amount
 
 
 def _currency(value: Any) -> str:
@@ -55,17 +142,17 @@ def _yf_currency(ticker, symbol: str) -> str:
     return _currency(value)
 
 
-@cached(cache=price_cache)
+@cached(cache=price_cache, lock=Lock())
 def get_price(symbol: str, period: Period = "1mo", interval: Interval = "1d") -> Dict[str, Any]:
     clean_symbol = (symbol or "").strip().upper()
-    if not clean_symbol or clean_symbol == "UNKNOWN":
+    if not SYMBOL.fullmatch(clean_symbol):
         return model_to_dict(normalize_tool_result({"status": "error", "error_message": "Missing stock symbol."}))
 
     api_key = os.getenv("ALPHAVANTAGE_API_KEY")
     if api_key:
         try:
             # Lấy giá hiện tại
-            quote_resp = requests.get(AV_BASE, params={
+            quote_resp = safe_get(AV_BASE, params={
                 "function": "GLOBAL_QUOTE",
                 "symbol": clean_symbol,
                 "apikey": api_key
@@ -74,7 +161,7 @@ def get_price(symbol: str, period: Period = "1mo", interval: Interval = "1d") ->
             quote = quote_resp.json().get("Global Quote", {})
             if quote and quote.get("01. symbol") == clean_symbol:
                 # GLOBAL_QUOTE has no reliable currency. Use only a matching OVERVIEW.
-                overview_resp = requests.get(AV_BASE, params={
+                overview_resp = safe_get(AV_BASE, params={
                     "function": "OVERVIEW", "symbol": clean_symbol, "apikey": api_key
                 }, timeout=10)
                 overview_resp.raise_for_status()
@@ -83,7 +170,7 @@ def get_price(symbol: str, period: Period = "1mo", interval: Interval = "1d") ->
                     raise ValueError("Unverified quote symbol")
                 currency = _currency(overview.get("Currency"))
                 # Lấy lịch sử để tính EMA/RSI
-                hist_resp = requests.get(AV_BASE, params={
+                hist_resp = safe_get(AV_BASE, params={
                     "function": "TIME_SERIES_DAILY",
                     "symbol": clean_symbol,
                     "outputsize": "compact",
@@ -95,11 +182,21 @@ def get_price(symbol: str, period: Period = "1mo", interval: Interval = "1d") ->
                     raise ValueError("Inconsistent history symbol")
                 hist_data = history.get("Time Series (Daily)", {})
                 if hist_data:
-                    closes = [float(v["4. close"]) for v in list(hist_data.values())[:60]]
-                    close = pd.Series(list(reversed(closes)), dtype=float)
-                    ema20 = float(ema(close, 20).iloc[-1])
-                    ema50 = float(ema(close, 50).iloc[-1])
+                    as_of = _trading_day(quote["07. latest trading day"])
+                    history_rows = [(_trading_day(day), val) for day, val in hist_data.items()]
+                    recent_items = sorted((day, val) for day, val in history_rows if day <= as_of)[-60:]
+                    if len(recent_items) < 2:
+                        raise ValueError("Insufficient history")
+                    dates = [day.isoformat() for day, _ in recent_items]
+                    closes = [_historical_close(val["4. close"]) for _, val in recent_items]
+                    close = pd.Series(closes, dtype=float)
+                    ema20_series = ema(close, 20)
+                    ema50_series = ema(close, 50)
+                    ema20 = float(ema20_series.iloc[-1])
+                    ema50 = float(ema50_series.iloc[-1])
                     rsi14 = float(rsi(close, 14).iloc[-1])
+                    series = (_build_price_series(dates, close, ema20_series, ema50_series)
+                              if os.getenv("PRICE_SERIES_ENABLED", "1") == "1" else [])
 
                     trend = "Uptrend (EMA20 > EMA50)" if ema20 > ema50 else "Downtrend (EMA20 < EMA50)"
                     if rsi14 > 70:
@@ -107,7 +204,7 @@ def get_price(symbol: str, period: Period = "1mo", interval: Interval = "1d") ->
                     elif rsi14 < 30:
                         trend += " | Oversold RSI<30"
 
-                    price = float(quote["05. price"])
+                    price = _historical_close(quote["05. price"])
                     change = float(quote["09. change"])
                     change_pct = float(quote["10. change percent"].removesuffix("%"))
                     if price <= 0 or not all(math.isfinite(x) for x in (price, change, change_pct)):
@@ -131,7 +228,8 @@ def get_price(symbol: str, period: Period = "1mo", interval: Interval = "1d") ->
                                 "rsi14": rsi14,
                                 "trend_hint": trend,
                             },
-                            "meta": {"period": period, "interval": interval, "rows": len(closes)},
+                            "series": series,
+                            "meta": {"period": period, "interval": interval, "rows": len(closes), "history_as_of": dates[-1]},
                         },
                     }))
         except Exception:
@@ -140,7 +238,7 @@ def get_price(symbol: str, period: Period = "1mo", interval: Interval = "1d") ->
 
     # Fallback to yfinance if Alpha Vantage failed, returned empty, or key was missing
     try:
-        ticker = yf.Ticker(clean_symbol)
+        ticker = yf.Ticker(clean_symbol, session=_yahoo_session)
         hist = ticker.history(period="3mo", interval="1d")
         if len(hist) < 2:
             return model_to_dict(normalize_tool_result({
@@ -149,19 +247,27 @@ def get_price(symbol: str, period: Period = "1mo", interval: Interval = "1d") ->
             }))
 
         currency = _yf_currency(ticker, clean_symbol)
-        close_series = hist['Close'].tail(60)
-        price = float(close_series.iloc[-1])
-        prev = float(close_series.iloc[-2])
+        close_series = hist["Close"].sort_index()
+        close_series = close_series[close_series.index.date <= datetime.now(timezone.utc).date()].tail(60)
+        if len(close_series) < 2 or len(set(close_series.index.date)) != len(close_series):
+            raise ValueError("Invalid history dates")
+        price = _historical_close(close_series.iloc[-1])
+        prev = _historical_close(close_series.iloc[-2])
         if not all(math.isfinite(x) and x > 0 for x in (price, prev)):
             raise ValueError("Invalid close")
         change = price - prev
         change_pct = (change / prev) * 100
         timestamp = close_series.index[-1].strftime("%Y-%m-%d")
 
-        close = pd.Series(close_series.values, dtype=float)
-        ema20 = float(ema(close, 20).iloc[-1])
-        ema50 = float(ema(close, 50).iloc[-1])
+        close = pd.Series([_historical_close(value) for value in close_series], dtype=float)
+        dates = [idx.strftime("%Y-%m-%d") for idx in close_series.index]
+        ema20_series = ema(close, 20)
+        ema50_series = ema(close, 50)
+        ema20 = float(ema20_series.iloc[-1])
+        ema50 = float(ema50_series.iloc[-1])
         rsi14 = float(rsi(close, 14).iloc[-1])
+        series = (_build_price_series(dates, close, ema20_series, ema50_series)
+                  if os.getenv("PRICE_SERIES_ENABLED", "1") == "1" else [])
 
         trend = "Uptrend (EMA20 > EMA50)" if ema20 > ema50 else "Downtrend (EMA20 < EMA50)"
         if rsi14 > 70:
@@ -187,7 +293,8 @@ def get_price(symbol: str, period: Period = "1mo", interval: Interval = "1d") ->
                     "rsi14": rsi14,
                     "trend_hint": trend,
                 },
-                "meta": {"period": period, "interval": interval, "rows": len(close_series)},
+                "series": series,
+                "meta": {"period": period, "interval": interval, "rows": len(close_series), "history_as_of": dates[-1]},
             },
         }))
     except Exception:

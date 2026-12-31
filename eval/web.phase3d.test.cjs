@@ -24,7 +24,12 @@ function boot(fetcher) {
     return elements.get(id);
   };
   get("analysisMode").hidden = true;
-  const context = vm.createContext({document: {getElementById: get, createElement: element}, fetch: fetcher});
+  const context = vm.createContext({
+    crypto: require("node:crypto").webcrypto,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    document: {getElementById: get, createElement: element}, fetch: fetcher});
   vm.runInContext(script, context);
   return {context, get};
 }

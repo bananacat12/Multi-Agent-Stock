@@ -48,6 +48,15 @@ class _FakeResult:
     def first(self):
         return self._rows[0] if self._rows else None
 
+    def scalar(self):
+        return self._rows[0][0] if self._rows else None
+
+    def mappings(self):
+        return self
+
+    def __iter__(self):
+        return iter(self._rows)
+
     def all(self):
         return list(self._rows)
 
@@ -78,6 +87,13 @@ class _FakeJsonbDbEngine:
                 raise ValueError("Postgres JSONB rejects NUL (\\u0000) escape sequence")
 
         now = datetime(2026, 12, 27, 12, 0, 0, tzinfo=timezone.utc)
+        if sql.startswith("SELECT pg_advisory_xact_lock"):
+            return _FakeResult()
+
+        if sql.startswith("SELECT v FROM facts"):
+            value = self.facts.get((params["s"], "ticker"))
+            return _FakeResult([(value,)] if value else [])
+
         if sql.startswith("INSERT INTO tasks"):
             if "ON CONFLICT (task_id) DO NOTHING" in sql and params["task_id"] in self.tasks:
                 return _FakeResult()
@@ -101,6 +117,20 @@ class _FakeJsonbDbEngine:
             row["error"] = params["error"]
             row["updated_at"] = now
             return _FakeResult()
+
+        if sql.startswith("SELECT task_id, status, output->"):
+            row = self.tasks.get(params["task"])
+            if row is None:
+                return _FakeResult()
+            return _FakeResult([{"task_id": row["task_id"], "status": row["status"],
+                                 "planned_agents": (row["output"] or {}).get("planned_agents"),
+                                 "updated_at": row["updated_at"]}])
+
+        if sql.startswith("SELECT id, agent_name, status, latency_ms, created_at"):
+            return _FakeResult([
+                {"id": i, **{key: row[key] for key in ("agent_name", "status", "latency_ms", "created_at")}}
+                for i, row in enumerate(self.traces) if row["task_id"] == params["task"]
+            ])
 
         if sql.startswith("SELECT task_id, conversation_id, trace_id, status, input, output, error"):
             row = self.tasks.get(params["task_id"])
@@ -136,7 +166,7 @@ class _FakeJsonbDbEngine:
             ])
 
         if sql.startswith("INSERT INTO facts"):
-            self.facts[(params["s"], params["k"])] = params["v"]
+            self.facts[(params["s"], params.get("k", "ticker"))] = params.get("v", params.get("symbol"))
             return _FakeResult()
 
         if sql.startswith("SELECT k,v FROM facts"):
@@ -242,9 +272,9 @@ async def test_invalid_json_with_marker_and_nul_falls_back_cleanly_across_save_a
     update_calls: list[tuple] = []
     real_update_task = store.update_task
 
-    def spy_update_task(task_id, status, output=None, error=None):
+    def spy_update_task(task_id, status, output=None, error=None, **kwargs):
         update_calls.append((task_id, status, output, error))
-        return real_update_task(task_id, status, output, error)
+        return real_update_task(task_id, status, output, error, **kwargs)
 
     log_events: list[tuple] = []
     trace_calls: list[tuple] = []
@@ -321,7 +351,8 @@ def test_invalid_json_with_marker_and_nul_never_leaks_via_rest_sse_push_traces_a
     fake_db = _FakeJsonbDbEngine()
     pushed_requests: list[dict] = []
 
-    def fake_push_post(url, json=None, headers=None, timeout=None):
+    def fake_push_post(url, json=None, headers=None, timeout=None, allow_redirects=True):
+        assert allow_redirects is False
         pushed_requests.append({"url": url, "json": json, "headers": headers, "timeout": timeout})
         return SimpleNamespace(status_code=200)
 
@@ -334,6 +365,7 @@ def test_invalid_json_with_marker_and_nul_never_leaks_via_rest_sse_push_traces_a
     monkeypatch.setenv("AGENT_API_KEY", "test-api-key")
     monkeypatch.setenv("RATE_LIMIT_REQUESTS", "100")
     monkeypatch.setenv("A2A_ENABLE_PUSH", "1")
+    monkeypatch.setenv("A2A_PUSH_URL", "https://example.invalid/webhook")
     get_rate_limiter().reset()
 
     with ExitStack() as stack:
@@ -483,6 +515,7 @@ def test_legacy_stored_task_with_raw_output_is_filtered_on_read_without_db_mutat
     monkeypatch.setenv("AGENT_API_KEY", "test-api-key")
     monkeypatch.setenv("RATE_LIMIT_REQUESTS", "100")
     monkeypatch.setenv("A2A_ENABLE_PUSH", "1")
+    monkeypatch.setenv("A2A_PUSH_URL", "https://example.invalid/webhook")
     get_rate_limiter().reset()
 
     with ExitStack() as stack:
@@ -539,10 +572,12 @@ def test_legacy_stored_task_with_raw_output_is_filtered_on_read_without_db_mutat
         "created_at": now.isoformat(),
         "updated_at": now.isoformat(),
     }
+    monkeypatch.setenv("A2A_PUSH_URL", "https://example.invalid/hook")
     pushed: list[dict] = []
     with ExitStack() as stack:
         stack.enter_context(_block_external_sockets())
         stack.enter_context(patch.object(a2a, "get_task", return_value=unfiltered_row))
+        stack.enter_context(patch.object(a2a, "get_task_progress", return_value=unfiltered_row))
         stack.enter_context(
             patch.object(a2a.requests, "post", side_effect=lambda url, json=None, **kw: pushed.append(json))
         )
@@ -583,10 +618,10 @@ def test_valid_conflict_case_persists_raw_verdict_and_final_verdict_without_raw_
     saved_outputs: list[dict] = []
     real_update_task = store.update_task
 
-    def spy_update_task(task_id, status, output=None, error=None):
+    def spy_update_task(task_id, status, output=None, error=None, **kwargs):
         if output is not None:
             saved_outputs.append(output)
-        return real_update_task(task_id, status, output, error)
+        return real_update_task(task_id, status, output, error, **kwargs)
 
     client_llm = SimpleNamespace(
         models=SimpleNamespace(

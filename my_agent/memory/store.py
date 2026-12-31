@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy import text
 
 from ..db.core import get_engine, init_db
+from ..orchestration.planner import extract_ticker, sanitize_user_text
 from ..orchestration.contracts import AgentRequest, AgentResponse, TaskRecord, model_to_dict
 
 _db_initialized = False
@@ -123,9 +124,16 @@ def get_facts(session_id: str) -> dict[str, str]:
     return {k: v for k, v in rows}
 
 
-def create_task(task: TaskRecord) -> None:
+def create_task(task: TaskRecord) -> dict[str, str]:
+    metadata = task.input.get("metadata", task.input.get("meta", {}))
+    market = metadata.get("mode", "market") == "market"
+    symbol = extract_ticker(sanitize_user_text(task.input.get("text", ""))) if market else None
+    session = {"s": task.conversation_id}
     ensure_db_init()
     with get_engine().begin() as conn:
+        if market:
+            # Serialize acceptance only. Provider execution never holds this lock.
+            conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:s, 0))"), session)
         inserted = conn.execute(
             text(
                 """INSERT INTO tasks(task_id, conversation_id, trace_id, status, input, output, error)
@@ -146,11 +154,24 @@ def create_task(task: TaskRecord) -> None:
         ).first()
         if inserted is None:
             raise DuplicateTaskError(task.task_id)
+        if not market:
+            return {}
+        if symbol:
+            conn.execute(
+                text("""INSERT INTO facts(session_id,k,v) VALUES (:s,'ticker',:symbol)
+                        ON CONFLICT (session_id,k) DO UPDATE SET v=EXCLUDED.v, updated_at=NOW()"""),
+                {**session, "symbol": symbol},
+            )
+            return {"ticker": symbol}
+        ticker = conn.execute(
+            text("SELECT v FROM facts WHERE session_id=:s AND k='ticker'"), session,
+        ).scalar()
+        return {"ticker": ticker} if ticker else {}
 
 
 def update_task(
     task_id: str, status: str, output: dict[str, Any] | None = None, error: str | None = None,
-    *, trace_id: str | None = None, filings_audit: dict[str, Any] | None = None,
+    *, trace_id: str | None = None, allow_submitted: bool = False, filings_audit: dict[str, Any] | None = None,
 ) -> None:
     ensure_db_init()
     with get_engine().begin() as conn:
@@ -161,7 +182,10 @@ def update_task(
                  WHERE task_id=:task_id"""
         if trace_id is not None:
             params["previous"] = "submitted" if status == "working" else "working"
-            sql += " AND trace_id=:trace_id AND status=:previous"
+            sql += " AND trace_id=:trace_id AND (status=:previous"
+            if allow_submitted and status == "failed":
+                sql += " OR status='submitted'"
+            sql += ")"
         result = conn.execute(text(sql), params)
         if filings_audit is not None and result.rowcount:
             conn.execute(
@@ -259,3 +283,34 @@ def save_agent_trace(request: AgentRequest, response: AgentResponse) -> None:
                 "error": response.error,
             },
         )
+
+
+def recover_stale_task(task_id: str, seconds: int) -> None:
+    ensure_db_init()
+    with get_engine().begin() as conn:
+        conn.execute(
+            text("""UPDATE tasks SET status='failed', error='task_expired', output='{}'::jsonb, updated_at=NOW()
+                    WHERE task_id=:task AND status IN ('working','submitted')
+                      AND updated_at < NOW() - make_interval(secs => :seconds)"""),
+            {"task": task_id, "seconds": seconds},
+        )
+
+
+def get_task_progress(task_id: str) -> dict[str, Any] | None:
+    ensure_db_init()
+    with get_engine().begin() as conn:
+        row = conn.execute(
+            text("""SELECT task_id, status, output->'planned_agents' AS planned_agents, updated_at
+                    FROM tasks WHERE task_id=:task"""), {"task": task_id},
+        ).mappings().first()
+    return dict(row) if row is not None else None
+
+
+def get_trace_progress(task_id: str) -> list[dict[str, Any]]:
+    ensure_db_init()
+    with get_engine().begin() as conn:
+        rows = conn.execute(
+            text("""SELECT id, agent_name, status, latency_ms, created_at
+                    FROM agent_traces WHERE task_id=:task ORDER BY id"""), {"task": task_id},
+        ).mappings()
+        return [dict(row) for row in rows]

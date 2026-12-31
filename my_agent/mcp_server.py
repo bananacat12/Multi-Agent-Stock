@@ -35,7 +35,7 @@ mcp = FastMCP(
 def _require_mcp_api_key(api_key: str | None) -> None:
     if not verify_api_key(api_key):
         raise PermissionError("Invalid or missing MCP api_key.")
-    check_rate_limit(api_key or "mcp-anonymous")
+    check_rate_limit("mcp-authenticated" if is_auth_enabled() else "mcp-anonymous")
 
 
 @mcp.tool(

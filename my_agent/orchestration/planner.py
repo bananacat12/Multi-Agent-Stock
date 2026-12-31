@@ -28,7 +28,7 @@ AGENT_TIMEOUTS = {
 
 def sanitize_user_text(text: str, max_chars: int = 1000) -> str:
     normalized = " ".join((text or "").split())
-    if len(normalized) > max_chars:
+    if len(text or "") > max_chars or "\x00" in normalized:
         raise ValueError("Yeu cau qua dai, vui long tom tat duoi 1000 ky tu.")
     return normalized
 
@@ -44,15 +44,22 @@ def _normalize(text: str) -> str:
 SYMBOL = re.compile(r"[A-Z]{1,5}(?:[.-][A-Z]{1,3})?", re.ASCII)
 KNOWN = set(COMMON_TICKERS.values()) | {"AMD", "IBM", "GOOG", "FPT", "VNM", "SHOP"}
 FOLLOW_UP = re.compile(
-    r"(?:(?:any|latest|more) )?(?:news|price|stock price|sentiment|reddit|"
+    r"(?:(?:any|latest|more|full) )?(?:news|price(?: and ema)?|stock price|technicals?|ema|rsi|"
+    r"(?:market |reddit )?sentiment|reddit|refresh|update|"
     r"tin(?: moi(?: nhat)?)?|gia(?: co phieu)?|how much is it|what about it)"
     r"(?: please| today| now)?", re.IGNORECASE
 )
 
 
+def _contextual(text: str) -> bool:
+    normalized = _normalize(text).lower().rstrip("?! .")
+    parts = re.split(r"\s+(?:and|va)\s+|\s*[,;&+]\s*", normalized)
+    return bool(FOLLOW_UP.fullmatch(normalized) or all(FOLLOW_UP.fullmatch(part) for part in parts))
+
+
 def _tickers(text: str) -> set[str] | None:
     """None means invalid or ambiguous input. An empty set permits a contextual follow-up."""
-    if FOLLOW_UP.fullmatch(_normalize(text).rstrip("?!.")):
+    if _contextual(text):
         return set()
     symbols = set()
     tokens = re.split(r"[\s,;!?()]+", text)
@@ -107,11 +114,14 @@ def extract_ticker(text: str) -> str | None:
 def _selected_agents(text: str) -> list[str]:
     lower = _normalize(text).lower()
     lower = re.sub(r"\bdanh gia\b", " ", lower)
+    lower = re.sub(r"\bmarket\s+sentiment\b", "sentiment", lower)
     intents = {
-        "price_agent": r"\b(price|gia|rsi\d*|ema\d*|technical|how much)\b",
+        "price_agent": r"\b(price|gia|rsi\d*|ema\d*|technicals?|how much)\b",
         "news_agent": r"\b(news|tin|articles?|market)\b",
         "reddit_sentiment_agent": r"\b(sentiment|reddit|cam xuc|y kien)\b",
     }
+    if re.search(r"\b(refresh|update)\b", lower):
+        return list(intents)
     return [name for name, pattern in intents.items() if re.search(pattern, lower)] or list(intents)
 
 
@@ -127,7 +137,7 @@ def build_plan(
     if symbols is None or len(symbols) > 1:
         return []
     ticker = next(iter(symbols), None)
-    if not ticker and FOLLOW_UP.fullmatch(_normalize(clean_text).rstrip("?!.")):
+    if not ticker and _contextual(clean_text):
         ticker = (facts or {}).get("ticker")
     if not isinstance(ticker, str) or not SYMBOL.fullmatch(ticker):
         return []

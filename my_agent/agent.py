@@ -12,19 +12,20 @@ from typing import Any
 from google import genai
 from google.adk.agents.llm_agent import Agent
 
+from .db.worker import run_db
 from .memory.store import (
-    DuplicateTaskError, build_context, create_task, sanitize_task_output, save_message, update_task, upsert_fact,
+    DuplicateTaskError, create_task, sanitize_task_output, save_message, update_task,
 )
 from .observability.tracing import get_logger, log_agent_event
 from .news.agent import create_news_agent
 from .news.tool import get_news
 from .orchestration.contracts import AgentResponse, TaskRecord, model_to_dict
-from .orchestration.executor import AgentExecutor
+from .orchestration.executor import AgentExecutor, market_breaker
 from .orchestration.filings_request import FilingsError, task_mode, validate_filings_request
 from .orchestration.planner import build_plan, sanitize_user_text
 from .price.agent import create_price_agent
 from .price.tool import SUPPORTED_CURRENCIES, get_price
-from .security.http_client import safe_post
+from .security.http_client import safe_post, validate_destination
 from .sentiment.agent import create_sentiment_agent
 from .sentiment.tool import reddit_social_sentiment
 
@@ -100,6 +101,27 @@ def _valid_article(article: Any) -> bool:
     return published.tzinfo is not None and published <= datetime.now(timezone.utc)
 
 
+def _valid_price_series(series: Any) -> bool:
+    if series is None:
+        return True
+    if not isinstance(series, list) or len(series) > 45:
+        return False
+    previous = date.min
+    for point in series:
+        if not isinstance(point, dict):
+            return False
+        try:
+            day = date.fromisoformat(point.get("date"))
+        except (TypeError, ValueError):
+            return False
+        if day.isoformat() != point["date"] or day <= previous:
+            return False
+        previous = day
+        if not all(_number(point.get(k)) and round(point[k], 4) > 0 for k in ("close", "ema20", "ema50")):
+            return False
+    return True
+
+
 def _valid_price(data: dict, ticker: str) -> bool:
     quote, technicals = data.get("snapshot"), data.get("technicals")
     if not isinstance(quote, dict) or not isinstance(technicals, dict):
@@ -144,13 +166,20 @@ def _tool_output(name: str, ticker: str, result: dict[str, Any]) -> dict[str, An
     field = {"price_agent": "symbol", "news_agent": "keyword", "reddit_sentiment_agent": "query"}[name]
     if not isinstance(data, dict) or data.get(field) != ticker:
         return failed
+    if name == "price_agent":
+        if not _valid_price(data, ticker):
+            return failed
+        series = data.get("series")
+        if not _valid_price_series(series) or (series and series[-1]["date"] > data["snapshot"]["timestamp"]):
+            data = {key: value for key, value in data.items() if key != "series"}
+        elif series:
+            data = {**data, "series": [{key: point[key] for key in ("date", "close", "ema20", "ema50")}
+                                       for point in series]}
     try:
         json.dumps(data, allow_nan=False)
     except (ValueError, TypeError, OverflowError):
         return failed
     status = result["status"]
-    if name == "price_agent" and not _valid_price(data, ticker):
-        return failed
     if name == "reddit_sentiment_agent" and not _valid_sentiment(data, status):
         return failed
     if name == "news_agent":
@@ -304,12 +333,27 @@ def _call_deepseek_synthesis(prompt: str, api_key: str) -> str | None:
     return text.strip() if isinstance(text, str) and text.strip() else None
 
 
+_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com"
+
+
+def _validate_gemini_request(request) -> None:
+    validate_destination(str(request.url), {"generativelanguage.googleapis.com"})
+
+
 def _call_synthesis_llm(user_text: str, results: list[AgentResponse]) -> str | None:
     prompt = _build_synthesis_prompt(user_text, results)
     deepseek_key = _deepseek_api_key()
     if deepseek_key:
         return _call_deepseek_synthesis(prompt, deepseek_key)
-    client = genai.Client(api_key=_gemini_api_key())
+    client = genai.Client(
+        api_key=_gemini_api_key(),
+        vertexai=False,
+        http_options=genai.types.HttpOptions(
+            base_url=_GEMINI_BASE_URL,
+            timeout=20000,
+            client_args={"follow_redirects": False, "event_hooks": {"request": [_validate_gemini_request]}},
+        ),
+    )
     response = client.models.generate_content(
         model=os.getenv("ROOT_SYNTHESIS_MODEL", "gemini-2.5-flash"),
         contents=prompt,
@@ -535,7 +579,7 @@ async def ready_filings_service():
 
 async def _run_filings(task: TaskRecord, question: str, filters: dict[str, Any]) -> dict[str, Any]:
     started = time.perf_counter()
-    await asyncio.to_thread(update_task, task.task_id, "working", trace_id=task.trace_id)
+    await run_db(update_task, task.task_id, "working", trace_id=task.trace_id)
     output: dict[str, Any] = {
         "task_id": task.task_id, "trace_id": task.trace_id, "agent_results": [],
     }
@@ -564,7 +608,7 @@ async def _run_filings(task: TaskRecord, question: str, filters: dict[str, Any])
     latency = round((time.perf_counter() - started) * 1000)
     audit["latency_ms"] = latency
     output["synthesis"] = {"mode": "filings_qa", "latency_ms": latency}
-    await asyncio.to_thread(
+    await run_db(
         update_task, task.task_id, output["status"], output, error, trace_id=task.trace_id, filings_audit=audit,
     )
     log_agent_event(task.trace_id, task.task_id, "filings_qa", audit["outcome"], latency, audit)
@@ -579,6 +623,7 @@ async def handle_user_message_v2_async(
     trace_id: str | None = None,
     *,
     task_already_created: bool = False,
+    accepted_facts: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     mode = task_mode(meta)
     filters = {}
@@ -602,28 +647,22 @@ async def handle_user_message_v2_async(
     if mode == "filings_qa":
         if not task_already_created:
             await ready_filings_service()
-            await asyncio.to_thread(create_task, task)
+            await run_db(create_task, task)
         return await _run_filings(task, clean_text, filters)
     try:
         if not task_already_created:
-            create_task(task)
-        save_message(conversation_id, "user", clean_text, {**(meta or {}), "task_id": task.task_id, "trace_id": task.trace_id})
-        context = build_context(conversation_id, limit=5)
+            accepted_facts = await run_db(create_task, task)
+        await run_db(save_message, conversation_id, "user", clean_text, {**(meta or {}), "task_id": task.task_id, "trace_id": task.trace_id})
         requests = build_plan(
             conversation_id=conversation_id,
             task_id=task.task_id,
             trace_id=task.trace_id,
             user_text=clean_text,
-            facts=context.get("facts", {}),
+            facts=accepted_facts,
         )
-        # Remember the user's resolved symbol, not the last provider that happened
-        # to succeed. A delayed response must not overwrite a newer selection.
-        if requests:
-            ticker = requests[0].payload["ticker"]
-            if ticker != context.get("facts", {}).get("ticker"):
-                upsert_fact(conversation_id, "ticker", ticker)
-        update_task(task.task_id, "working", {"planned_agents": [request.agent_name for request in requests]})
-        executor = AgentExecutor(_create_agent_map(), max_steps=3, max_retries=2)
+        await run_db(update_task, task.task_id, "working",
+                     {"planned_agents": [request.agent_name for request in requests]}, trace_id=task.trace_id)
+        executor = AgentExecutor(_create_agent_map(), max_steps=3, max_retries=2, breaker=market_breaker)
         results = await executor.execute(requests)
         status = _status_from_results(results)
         started = time.perf_counter()
@@ -638,9 +677,10 @@ async def handle_user_message_v2_async(
             "synthesis": synthesis,
             "reply": reply,
             "agent_results": [model_to_dict(result) for result in results],
+            **({"resolved_ticker": requests[0].payload["ticker"]} if requests else {}),
         }
-        update_task(task.task_id, status, output)
-        save_message(conversation_id, "assistant", reply, {**(meta or {}), "task_id": task.task_id, "trace_id": task.trace_id})
+        await run_db(update_task, task.task_id, status, output, trace_id=task.trace_id)
+        await run_db(save_message, conversation_id, "assistant", reply, {**(meta or {}), "task_id": task.task_id, "trace_id": task.trace_id})
         return sanitize_task_output(output)
     except DuplicateTaskError:
         raise
@@ -656,8 +696,9 @@ async def handle_user_message_v2_async(
             "error": error,
         }
         try:
-            update_task(task.task_id, "failed", output, error)
-            save_message(conversation_id, "assistant", reply, {"task_id": task.task_id, "trace_id": task.trace_id})
+            await run_db(update_task, task.task_id, "failed", output, error,
+                         trace_id=task.trace_id, allow_submitted=True)
+            await run_db(save_message, conversation_id, "assistant", reply, {"task_id": task.task_id, "trace_id": task.trace_id})
         except Exception:
             log_agent_event(task.trace_id, task.task_id, "storage", "failed")
         return output

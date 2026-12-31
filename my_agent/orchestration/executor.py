@@ -3,10 +3,12 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from threading import Lock
 from dataclasses import dataclass, field
 from typing import Any
 
 from .contracts import AgentRequest, AgentResponse
+from ..db.worker import run_db
 from ..memory.store import save_agent_trace
 from ..observability.tracing import log_agent_event
 
@@ -18,25 +20,37 @@ class CircuitBreaker:
     failures: dict[str, int] = field(default_factory=dict)
     opened_at: dict[str, float] = field(default_factory=dict)
 
+    lock: Any = field(default_factory=Lock)
+
     def allow(self, agent_name: str) -> bool:
-        opened = self.opened_at.get(agent_name)
-        if opened is None:
-            return True
-        if time.time() - opened >= self.reset_after_s:
-            self.failures[agent_name] = 0
-            self.opened_at.pop(agent_name, None)
-            return True
-        return False
+        with self.lock:
+            opened = self.opened_at.get(agent_name)
+            if opened is None:
+                return True
+            if time.monotonic() - opened >= self.reset_after_s:
+                self.opened_at[agent_name] = time.monotonic()
+                return True
+            return False
 
     def record_success(self, agent_name: str) -> None:
-        self.failures[agent_name] = 0
-        self.opened_at.pop(agent_name, None)
+        with self.lock:
+            self.failures.pop(agent_name, None)
+            self.opened_at.pop(agent_name, None)
 
     def record_failure(self, agent_name: str) -> None:
-        count = self.failures.get(agent_name, 0) + 1
-        self.failures[agent_name] = count
-        if count >= self.failure_threshold:
-            self.opened_at[agent_name] = time.time()
+        with self.lock:
+            count = min(self.failures.get(agent_name, 0) + 1, self.failure_threshold)
+            self.failures[agent_name] = count
+            if count >= self.failure_threshold:
+                self.opened_at[agent_name] = time.monotonic()
+
+    def reset(self) -> None:
+        with self.lock:
+            self.failures.clear()
+            self.opened_at.clear()
+
+
+market_breaker = CircuitBreaker()
 
 
 class AgentExecutor:
@@ -62,7 +76,7 @@ class AgentExecutor:
         agent_name = request.agent_name
         if not self.breaker.allow(agent_name):
             response = self._response(request, "error", {}, "Circuit breaker is open.", started)
-            self._record_trace(request, response)
+            await self._record_trace(request, response)
             return response
 
         last_error: str | None = None
@@ -84,7 +98,7 @@ class AgentExecutor:
                 else:
                     self.breaker.record_success(agent_name)
                     response = self._response(request, status, data, None, started)
-                self._record_trace(request, response)
+                await self._record_trace(request, response)
                 return response
             except Exception as exc:
                 last_error = "tool_timeout" if isinstance(exc, TimeoutError) else "tool_execution_error"
@@ -93,7 +107,7 @@ class AgentExecutor:
 
         self.breaker.record_failure(agent_name)
         response = self._response(request, "error", {}, last_error or "Unknown agent failure.", started)
-        self._record_trace(request, response)
+        await self._record_trace(request, response)
         return response
 
     async def _run_agent(self, agent: Any, request: AgentRequest) -> Any:
@@ -134,7 +148,7 @@ class AgentExecutor:
             latency_ms=int((time.perf_counter() - started) * 1000),
         )
 
-    def _record_trace(self, request: AgentRequest, response: AgentResponse) -> None:
+    async def _record_trace(self, request: AgentRequest, response: AgentResponse) -> None:
         log_agent_event(
             request.trace_id,
             request.task_id,
@@ -143,6 +157,6 @@ class AgentExecutor:
             response.latency_ms,
         )
         try:
-            save_agent_trace(request, response)
+            await run_db(save_agent_trace, request, response)
         except Exception:
-            pass
+            log_agent_event(request.trace_id, request.task_id, "storage", "trace_write_failed")

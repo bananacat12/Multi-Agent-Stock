@@ -110,9 +110,7 @@ def run_case(case):
     with ExitStack() as stack:
         stack.enter_context(patch.dict(os.environ, {"GOOGLE_API_KEY": key, "GEMINI_API_KEY": ""}))
         for name in ("create_task", "save_message", "update_task"):
-            stack.enter_context(patch.object(agent, name))
-        stack.enter_context(patch.object(agent, "upsert_fact", create=True))  # Also run against pre-context baseline.
-        stack.enter_context(patch.object(agent, "build_context", return_value={"facts": {}}))
+            stack.enter_context(patch.object(agent, name, return_value=None))
         stack.enter_context(patch.object(executor, "save_agent_trace"))
         for code, name in zip("PNS", ("get_price", "get_news", "reddit_social_sentiment")):
             stack.enter_context(patch.object(agent, name, tool(code)))

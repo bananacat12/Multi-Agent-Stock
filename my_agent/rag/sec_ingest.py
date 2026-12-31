@@ -12,8 +12,6 @@ import tempfile
 import time
 from typing import Iterable, Sequence
 
-import requests
-
 from .models import CorpusManifest, FilingSpec, ManifestDocument
 from .parser import PARSER_VERSION, TABLE_POLICY, compute_chunks_sha256, parse_and_chunk_filing
 from .snapshot_publish import (
@@ -256,7 +254,6 @@ def _download_single_filing(
             doc_id=doc_id,
             headers=headers,
             timeout=timeout,
-            http_get=requests.get,
         )
     except SnapshotTransactionError as exc:
         if isinstance(exc, ManifestVerificationError):

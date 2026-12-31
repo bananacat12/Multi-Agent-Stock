@@ -402,6 +402,233 @@
       animation: sweep 1300ms ease-in-out infinite;
     }
 
+    .progress-steps {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .progress-step {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 11px;
+      background: var(--surface-2);
+      color: var(--muted);
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 11px;
+      transition: all 160ms ease;
+    }
+
+    .progress-step .step-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #94a3b8;
+    }
+
+    .progress-step.step-running {
+      border-color: var(--link-border);
+      background: var(--link-bg);
+      color: var(--link);
+    }
+
+    .progress-step.step-running .step-dot {
+      background: var(--link);
+      box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.16);
+    }
+
+    .progress-step.step-done {
+      border-color: var(--green-border);
+      background: var(--green-bg);
+      color: var(--green);
+    }
+
+    .progress-step.step-done .step-dot {
+      background: var(--green-bar);
+    }
+
+    .progress-step.step-partial {
+      border-color: var(--amber-border);
+      background: var(--amber-bg);
+      color: var(--amber);
+    }
+
+    .progress-step.step-partial .step-dot {
+      background: #d97706;
+    }
+
+    .progress-step.step-error {
+      border-color: var(--red-border);
+      background: var(--red-bg);
+      color: var(--red);
+    }
+
+    .progress-step.step-error .step-dot {
+      background: var(--red-bar);
+    }
+
+    .price-chart {
+      margin: 10px 0 14px;
+      padding: 10px 10px 8px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--bg);
+    }
+
+    .price-chart-svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      overflow: visible;
+    }
+
+    .chart-legend {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 6px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 10px;
+      color: var(--muted);
+    }
+
+    .chart-legend-items {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .legend-swatch {
+      width: 10px;
+      height: 2px;
+      border-radius: 999px;
+      display: inline-block;
+    }
+
+    .session-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+      margin-top: 12px;
+      padding-top: 11px;
+      border-top: 1px solid var(--border);
+    }
+
+    .session-bar[hidden] {
+      display: none;
+    }
+
+    .session-left {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .session-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--link-border);
+      border-radius: 999px;
+      padding: 4px 10px;
+      background: var(--link-bg);
+      color: var(--link);
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .session-reset-btn {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 4px 10px;
+      background: var(--surface);
+      color: var(--muted);
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 11px;
+      cursor: pointer;
+      transition: border-color 140ms ease, color 140ms ease;
+    }
+
+    .session-reset-btn:hover {
+      border-color: var(--red-border);
+      color: var(--red);
+    }
+
+    .followup-card {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 18px;
+      background: var(--surface);
+      box-shadow: var(--shadow-card);
+    }
+
+    .followup-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .followup-head span {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .followup-form {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .followup-form input {
+      width: 100%;
+      min-width: 0;
+      min-height: 40px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 8px 12px;
+      background: var(--surface);
+      color: var(--text);
+      font: 400 14px "Space Grotesk", sans-serif;
+    }
+
+    .followup-form button {
+      min-height: 40px;
+      border: 1px solid var(--accent);
+      border-radius: 8px;
+      padding: 0 18px;
+      background: var(--accent);
+      color: #ffffff;
+      font: 600 13px "Space Grotesk", sans-serif;
+      cursor: pointer;
+    }
+
+    .followup-form button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
     .error-state {
       border-style: solid;
       border-color: var(--red-border);
@@ -973,6 +1200,18 @@
           <button type="button" class="chip" data-ticker="MSFT">MSFT</button>
           <button type="button" class="chip" data-ticker="BRK.B">BRK.B</button>
         </div>
+
+        <div id="sessionBar" class="session-bar" hidden aria-label="Active session context">
+          <div class="session-left">
+            <span id="sessionContextPill" class="session-pill">Context: —</span>
+            <span class="quick-label">Follow-up:</span>
+            <button type="button" class="chip" data-followup="latest news">Latest news</button>
+            <button type="button" class="chip" data-followup="sentiment">Market sentiment</button>
+            <button type="button" class="chip" data-followup="price and ema">Price &amp; EMA</button>
+            <button type="button" class="chip" data-followup="refresh">Full refresh</button>
+          </div>
+          <button type="button" id="newSessionButton" class="session-reset-btn">New session</button>
+        </div>
       </div>
 
       <section class="workspace">
@@ -1005,21 +1244,134 @@
       if (label) label.textContent = "Local API";
     }
     const POLL_INTERVAL_MS = 2000;
-    const POLL_TIMEOUT_MS = 60000;
+    const POLL_TIMEOUT_MS = 65000;
+
+    function createSessionId() {
+      if (globalThis.crypto.randomUUID) return globalThis.crypto.randomUUID();
+      return Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)),
+        byte => byte.toString(16).padStart(2, "0")).join("");
+    }
+
+    function validatedTicker(value) {
+      return typeof value === "string" && /^[A-Z]{1,5}(?:[.-][A-Z]{1,3})?$/.test(value) ? value : null;
+    }
+
+    const SESSION_KEY = "stock_desk_context";
+    const SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+    let activeSessionId = null;
+    let activeTicker = null;
+    let activeWorkflow = null;
+    try {
+      const stored = JSON.parse(globalThis.sessionStorage?.getItem(SESSION_KEY) || "null");
+      const age = Date.now() - stored?.savedAt;
+      if (Number.isFinite(stored?.savedAt) && age >= 0 && age < SESSION_MAX_AGE_MS
+          && typeof stored.id === "string" && /^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.test(stored.id)) {
+        activeSessionId = stored.id;
+        activeTicker = validatedTicker(stored.ticker);
+      }
+    } catch {}
+
+    function saveSession() {
+      try {
+        globalThis.sessionStorage?.setItem(SESSION_KEY, JSON.stringify({id: activeSessionId, ticker: activeTicker, savedAt: Date.now()}));
+      } catch {}
+    }
+
+    function sessionId() {
+      if (!activeSessionId) {
+        activeSessionId = createSessionId();
+        saveSession();
+      }
+      return activeSessionId;
+    }
+
+    function setBusy(busy, label) {
+      analyzeButton.disabled = busy;
+      analyzeButton.textContent = label;
+      if (modeInput) modeInput.disabled = busy;
+      document.querySelectorAll?.(".chip[data-followup]").forEach(chip => { chip.disabled = busy; });
+      updateSessionBar();
+    }
+
+    function beginWorkflow(label) {
+      const controller = new AbortController();
+      const workflow = {id: sessionId(), controller, deadline: Date.now() + POLL_TIMEOUT_MS};
+      activeWorkflow = workflow;
+      workflow.timer = setTimeout(() => controller.abort(), POLL_TIMEOUT_MS);
+      setBusy(true, label);
+      return workflow;
+    }
+
+    function finishWorkflow(workflow, label) {
+      clearTimeout(workflow.timer);
+      if (activeWorkflow !== workflow) return;
+      activeWorkflow = null;
+      setBusy(false, label);
+    }
 
     const form = document.getElementById("analysisForm");
     const tickerInput = document.getElementById("tickerInput");
+    if (activeTicker) tickerInput.value = activeTicker;
     const analyzeButton = document.getElementById("analyzeButton");
     const output = document.getElementById("output");
     const modeControl = document.getElementById("analysisMode");
     const modeInput = document.getElementById("modeInput");
     const questionInput = document.getElementById("filingsQuestion");
+    const sessionBar = document.getElementById("sessionBar");
+    const sessionContextPill = document.getElementById("sessionContextPill");
+    const newSessionButton = document.getElementById("newSessionButton");
+
+    function updateSessionBar() {
+      if (!sessionBar) return;
+      const isFilings = modeInput?.value === "filings_qa";
+      if ((!activeTicker && !activeWorkflow) || isFilings) {
+        sessionBar.hidden = true;
+        return;
+      }
+      sessionBar.hidden = false;
+      if (sessionContextPill) {
+        sessionContextPill.textContent = `Context: ${activeTicker || "—"}`;
+      }
+    }
+
+    function resetSession() {
+      const previous = activeWorkflow;
+      activeWorkflow = null;
+      previous?.controller.abort();
+      clearTimeout(previous?.timer);
+      activeSessionId = null;
+      activeTicker = null;
+      tickerInput.value = "";
+      try {
+        globalThis.sessionStorage?.removeItem(SESSION_KEY);
+        globalThis.sessionStorage?.removeItem("stock_desk_session_id");
+      } catch {}
+      setBusy(false, modeInput?.value === "filings_qa" ? "Query SEC" : "Analyze");
+    }
+
+    updateSessionBar();
+
+    if (newSessionButton && typeof newSessionButton.addEventListener === "function") {
+      newSessionButton.addEventListener("click", () => {
+        resetSession();
+        output.className = "empty-state";
+        output.innerHTML = "<div><h2>New session started</h2><p>Enter a stock ticker above to start a fresh multi-agent analysis session.</p></div>";
+      });
+    }
 
     if (typeof document.querySelectorAll === "function") {
       document.querySelectorAll(".chip[data-ticker]").forEach((chip) => {
         chip.addEventListener("click", () => {
           tickerInput.value = chip.getAttribute("data-ticker") || "";
           tickerInput.focus();
+        });
+      });
+      document.querySelectorAll(".chip[data-followup]").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          const phrase = chip.getAttribute("data-followup") || "";
+          if (phrase && activeTicker) {
+            runMarketFollowUp(phrase);
+          }
         });
       });
       document.querySelectorAll(".chip[data-sec-sample]").forEach((chip) => {
@@ -1088,13 +1440,44 @@
       return "verdict-neutral";
     }
 
-    function setLoading(ticker) {
+    const PROGRESS_AGENTS = [
+      { key: "price_agent", label: "Price" },
+      { key: "news_agent", label: "News" },
+      { key: "reddit_sentiment_agent", label: "Sentiment" },
+      { key: "synthesis", label: "Synthesis" }
+    ];
+
+    function renderProgressSteps(progressState) {
+      return `
+        <div class="progress-steps" aria-label="Agent progress">
+          ${PROGRESS_AGENTS.map(({ key, label }) => {
+            const entry = progressState[key] || { state: "pending", latency_ms: null };
+            if (entry.state === "skipped") return "";
+            const cls = entry.state === "running"
+              ? "step-running"
+              : entry.state === "done"
+                ? "step-done"
+                : entry.state === "partial"
+                  ? "step-partial"
+                  : entry.state === "error"
+                    ? "step-error"
+                    : "";
+            const latency = Number.isFinite(entry.latency_ms) ? ` · ${Math.round(Number(entry.latency_ms))}ms` : "";
+            return `<span class="progress-step ${cls}"><span class="step-dot"></span>${escapeHtml(label)}${escapeHtml(latency)}</span>`;
+          }).join("")}
+        </div>
+      `;
+    }
+
+    function setLoading(label, progressState = null) {
+      const state = progressState || {};
       output.className = "loading-state";
       output.innerHTML = `
         <div>
           <div class="loader" aria-hidden="true"></div>
-          <h2>Analyzing ${escapeHtml(ticker)}</h2>
-          <p>Running price, financial news, and sentiment agents in parallel, then synthesizing evidence.</p>
+          <h2>Analyzing ${escapeHtml(label)}</h2>
+          <p>Streaming live progress from specialist agents and synthesis guardrails.</p>
+          ${renderProgressSteps(state)}
           <div class="pulse-line"><span></span></div>
         </div>
       `;
@@ -1162,6 +1545,70 @@
       return { raw, verdict, bullets, notes };
     }
 
+    function renderPriceChart(series) {
+      if (!Array.isArray(series) || series.length < 2 || series.length > 45) return "";
+      const valid = series;
+      if (!valid.every((pt, index) => {
+        if (typeof pt?.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(pt.date)) return false;
+        const day = new Date(pt.date);
+        return Number.isFinite(day.valueOf()) && day.toISOString().slice(0, 10) === pt.date
+          && (!index || valid[index - 1].date < pt.date)
+          && [pt.close, pt.ema20, pt.ema50].every(x => Number.isFinite(x) && x > 0 && x < 1e100);
+      })) return "";
+
+      const width = 320;
+      const height = 104;
+      const padX = 6;
+      const padY = 10;
+      const allValues = [];
+      for (const pt of valid) {
+        allValues.push(Number(pt.close), Number(pt.ema20), Number(pt.ema50));
+      }
+      const rawMin = Math.min(...allValues);
+      const rawMax = Math.max(...allValues);
+      const span = rawMax - rawMin || Math.max(Math.abs(rawMax) * 0.02, 1);
+      const minVal = rawMin - span * 0.08;
+      const maxVal = rawMax + span * 0.08;
+
+      const xFor = (i) => padX + (i / (valid.length - 1)) * (width - padX * 2);
+      const yFor = (val) => padY + ((maxVal - val) / (maxVal - minVal)) * (height - padY * 2);
+
+      const linePath = (key) => valid
+        .map((pt, i) => `${i === 0 ? "M" : "L"}${xFor(i).toFixed(1)},${yFor(Number(pt[key])).toFixed(1)}`)
+        .join(" ");
+
+      const closePath = linePath("close");
+      const areaPath = `${closePath} L${xFor(valid.length - 1).toFixed(1)},${(height - padY).toFixed(1)} L${xFor(0).toFixed(1)},${(height - padY).toFixed(1)} Z`;
+      const ema20Path = linePath("ema20");
+      const ema50Path = linePath("ema50");
+      const firstDate = valid[0].date || "";
+      const lastDate = valid[valid.length - 1].date || "";
+
+      return `
+        <div class="price-chart">
+          <svg viewBox="0 0 ${width} ${height}" class="price-chart-svg" role="img" aria-label="Price, EMA20, and EMA50 trend chart">
+            <line x1="${padX}" y1="${padY}" x2="${width - padX}" y2="${padY}" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="2 3" />
+            <line x1="${padX}" y1="${(height / 2).toFixed(1)}" x2="${width - padX}" y2="${(height / 2).toFixed(1)}" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="2 3" />
+            <line x1="${padX}" y1="${height - padY}" x2="${width - padX}" y2="${height - padY}" stroke="#e2e8f0" stroke-width="1" />
+            <path d="${areaPath}" fill="rgba(29, 78, 216, 0.08)" />
+            <path d="${ema50Path}" fill="none" stroke="#d97706" stroke-width="1.35" stroke-dasharray="4 3" />
+            <path d="${ema20Path}" fill="none" stroke="#1d4ed8" stroke-width="1.45" />
+            <path d="${closePath}" fill="none" stroke="#0f172a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            <text x="${width - padX}" y="${padY - 2}" text-anchor="end" fill="#64748b" font-size="9" font-family="IBM Plex Mono, monospace">${escapeHtml(formatNumber(rawMax))}</text>
+            <text x="${width - padX}" y="${height - 1}" text-anchor="end" fill="#64748b" font-size="9" font-family="IBM Plex Mono, monospace">${escapeHtml(formatNumber(rawMin))}</text>
+          </svg>
+          <div class="chart-legend">
+            <div class="chart-legend-items">
+              <span class="legend-item"><span class="legend-swatch" style="background:#0f172a"></span>Close</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:#1d4ed8"></span>EMA20</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:#d97706"></span>EMA50</span>
+            </div>
+            <span>${escapeHtml(firstDate)} → ${escapeHtml(lastDate)}</span>
+          </div>
+        </div>
+      `;
+    }
+
     function renderPrice(agentResult) {
       const data = getToolData(agentResult);
       const snapshot = data.snapshot || {};
@@ -1172,6 +1619,7 @@
       const deltaClass = !Number.isFinite(changeNum) ? "delta-flat" : (changeNum > 0 ? "delta-up" : (changeNum < 0 ? "delta-down" : "delta-flat"));
       const rsiNum = Number(technicals.rsi14);
       const rsiHint = !Number.isFinite(rsiNum) ? "" : (rsiNum >= 70 ? " · Overbought" : (rsiNum <= 30 ? " · Oversold" : ""));
+      const chartHtml = renderPriceChart(data.series);
 
       const bodyHtml = hasSnapshot
         ? `
@@ -1181,6 +1629,7 @@
             <span class="delta-pill ${deltaClass}">${escapeHtml(formatSigned(snapshot.change_percent))}%</span>
           </div>
           <p class="card-sub">${escapeHtml(technicals.trend_hint || "Technical snapshot")}${snapshot.timestamp ? ` · As of ${escapeHtml(snapshot.timestamp)}` : ""}</p>
+          ${chartHtml}
           <div class="kv">
             <div class="kv-row"><span>EMA 20 / EMA 50</span><b>${escapeHtml(formatNumber(technicals.ema20))} / ${escapeHtml(formatNumber(technicals.ema50))}</b></div>
             <div class="kv-row"><span>RSI (14)</span><b>${escapeHtml(formatNumber(technicals.rsi14))}${escapeHtml(rsiHint)}</b></div>
@@ -1411,6 +1860,29 @@
         synthesisContent = `<p class="summary-body">${escapeHtml(parsed.notes.join(" ") || parsed.raw)}</p>`;
       }
 
+      const resolved = validatedTicker(data.resolved_ticker);
+      if (resolved) {
+        activeTicker = resolved;
+        tickerInput.value = resolved;
+        saveSession();
+        updateSessionBar();
+      }
+
+      const followupHtml = activeTicker
+        ? `
+          <section class="followup-card" aria-label="Multi-turn follow-up">
+            <div class="followup-head">
+              <strong>Ask a follow-up on ${escapeHtml(activeTicker)}</strong>
+              <span>Session: ${escapeHtml(activeSessionId)}</span>
+            </div>
+            <form id="followupForm" class="followup-form">
+              <input id="followupInput" type="text" maxlength="1000" autocomplete="off" placeholder="e.g. latest news, market sentiment, price and ema, or another ticker...">
+              <button id="followupButton" type="submit">Ask follow-up</button>
+            </form>
+          </section>
+        `
+        : "";
+
       output.className = "result";
       output.innerHTML = `
         <section class="summary-card">
@@ -1428,12 +1900,24 @@
             <span class="meta-item">Trace: <b>${escapeHtml(traceId)}</b></span>
           </div>
         </section>
+        ${followupHtml}
         <section class="sections">
           ${renderPrice(price)}
           ${renderNews(news)}
           ${renderSentiment(sentiment)}
         </section>
       `;
+
+      const followupForm = typeof document.getElementById === "function" ? document.getElementById("followupForm") : null;
+      if (followupForm && typeof followupForm.addEventListener === "function") {
+        followupForm.addEventListener("submit", (event) => {
+          event.preventDefault();
+          const inputEl = document.getElementById("followupInput");
+          const query = inputEl?.value || "";
+          if (!query.trim()) return;
+          runMarketFollowUp(query);
+        });
+      }
     }
 
     async function requestJson(url, options = {}) {
@@ -1452,15 +1936,15 @@
       return payload;
     }
 
-    async function createTask(ticker, filings = null) {
+    async function createTask(ticker, filings = null, customText = null, workflow = null) {
       const body = {
-        sessionId: `web-${Date.now()}`,
+        sessionId: workflow?.id || sessionId(),
         message: {
           role: "user",
           parts: [
             {
               type: "text",
-              text: `Phân tích cổ phiếu $${ticker}`
+              text: customText || `Phân tích cổ phiếu $${ticker}`
             }
           ]
         },
@@ -1480,26 +1964,85 @@
         headers: {
           "Content-Type": "application/json"
         },
-        body: JSON.stringify(body)
+        body: JSON.stringify(body),
+        signal: workflow?.controller.signal
       });
     }
 
-    async function pollTask(taskId) {
-      const started = Date.now();
-      while (Date.now() - started < POLL_TIMEOUT_MS) {
-        const task = await requestJson(`${API_BASE}/tasks/${encodeURIComponent(taskId)}`);
-
-        if (["completed", "partial"].includes(task.status)) {
-          return task;
-        }
-        if (task.status === "failed") {
-          const data = getArtifactData(task);
-          if (["abstain", "clarify", "filings_qa"].includes(data.synthesis?.mode)) return task;
+    function normalizeTerminalTask(row, taskId) {
+      const task = {
+        id: row.task_id || row.id || taskId,
+        status: row.status,
+        artifacts: row.artifacts || (row.output ? [{ type: "json", name: "result", data: row.output }] : []),
+        metadata: row.metadata || { trace_id: row.trace_id, error: row.error }
+      };
+      if (task.status === "failed") {
+        const data = getArtifactData(task);
+        if (!["abstain", "clarify", "filings_qa"].includes(data.synthesis?.mode)) {
           throw new Error(data.error || task.metadata?.error || "Task failed.");
         }
-        await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
       }
-      throw new Error("Polling timed out after 60 seconds. The backend may still be processing the task.");
+      return task;
+    }
+
+    async function streamTask(taskId, workflow, onProgress) {
+      if (typeof EventSource !== "function") return pollTask(taskId, workflow);
+      const signal = workflow.controller.signal;
+      let source;
+      try {
+        source = new EventSource(API_BASE + "/tasks/" + encodeURIComponent(taskId) + "/events");
+      } catch {
+        return pollTask(taskId, workflow);
+      }
+      const terminal = await new Promise((resolve, reject) => {
+        let settled = false;
+        const settle = (callback, value) => {
+          if (settled) return;
+          settled = true;
+          signal.removeEventListener("abort", cancel);
+          source.close();
+          callback(value);
+        };
+        const cancel = () => settle(reject, new Error("Task deadline exceeded."));
+        const fallback = () => settle(resolve, null);
+        signal.addEventListener("abort", cancel, {once: true});
+        if (signal.aborted) return cancel();
+        for (const type of ["agent", "status"]) {
+          source.addEventListener(type, (event) => {
+            if (settled) return;
+            let row;
+            try { row = JSON.parse(event.data); } catch { return fallback(); }
+            if (!row || typeof row.status !== "string") return fallback();
+            if (type === "status" && ["completed", "partial", "failed"].includes(row.status)) {
+              return settle(resolve, row);
+            }
+            onProgress({...row, type, planned_agents: row.output?.planned_agents ?? row.planned_agents});
+          });
+        }
+        source.addEventListener("error", fallback);
+      });
+      return terminal ? normalizeTerminalTask(terminal, taskId) : pollTask(taskId, workflow);
+    }
+
+    async function pollTask(taskId, workflow) {
+      const signal = workflow.controller.signal;
+      while (!signal.aborted && Date.now() < workflow.deadline) {
+        const task = await requestJson(API_BASE + "/tasks/" + encodeURIComponent(taskId), {signal});
+        if (signal.aborted) break;
+        if (["completed", "partial", "failed"].includes(task.status)) {
+          return normalizeTerminalTask(task, taskId);
+        }
+        await new Promise((resolve) => {
+          const wake = () => {
+            clearTimeout(timer);
+            signal.removeEventListener("abort", wake);
+            resolve();
+          };
+          const timer = setTimeout(wake, Math.min(POLL_INTERVAL_MS, Math.max(0, workflow.deadline - Date.now())));
+          signal.addEventListener("abort", wake, {once: true});
+        });
+      }
+      throw new Error("Task deadline exceeded. The backend may still be processing the task.");
     }
 
     function parseTicker(value) {
@@ -1525,6 +2068,7 @@
       if (marketTicker) marketTicker.hidden = isFilings;
       if (quickTickers) quickTickers.hidden = isFilings;
       if (filingsFields) filingsFields.hidden = !isFilings;
+      updateSessionBar();
       tickerInput.required = !isFilings;
       if (questionInput) questionInput.required = isFilings;
       analyzeButton.textContent = isFilings ? "Query SEC" : "Analyze";
@@ -1565,8 +2109,55 @@
       discoverMode();
     }
 
+    async function runMarketWorkflow({label, ticker = null, customText = null}) {
+      if (activeWorkflow) return;
+      const workflow = beginWorkflow("Analyzing...");
+      const progressState = Object.fromEntries(PROGRESS_AGENTS.map(({key}) => [key, {state: "pending"}]));
+      const agentKeys = PROGRESS_AGENTS.slice(0, -1).map(({key}) => key);
+      let planned = null;
+      setLoading(label, progressState);
+      try {
+        const created = await createTask(ticker, null, customText, workflow);
+        if (activeWorkflow !== workflow) return;
+        if (workflow.controller.signal.aborted) throw new Error("Task deadline exceeded.");
+        const taskId = created.id || created.task_id;
+        if (!taskId) throw new Error("Backend did not return a task id.");
+        const completed = await streamTask(taskId, workflow, (evt) => {
+          if (activeWorkflow !== workflow || workflow.controller.signal.aborted) return;
+          if (evt.type === "status" && Array.isArray(evt.planned_agents)) {
+            planned = agentKeys.filter(key => evt.planned_agents.includes(key));
+            for (const key of agentKeys) {
+              if (progressState[key].state === "pending") {
+                progressState[key].state = planned.includes(key) ? "running" : "skipped";
+              }
+            }
+          } else if (evt.type === "agent" && agentKeys.includes(evt.agent_name)) {
+            const states = {success: "done", partial: "partial", error: "error"};
+            if (!Object.hasOwn(states, evt.status)) return;
+            progressState[evt.agent_name] = {state: states[evt.status], latency_ms: evt.latency_ms};
+          }
+          if (planned?.length && planned.every(key => ["done", "partial", "error"].includes(progressState[key].state))) {
+            progressState.synthesis.state = "running";
+          }
+          setLoading(label, progressState);
+        });
+        if (activeWorkflow === workflow && !workflow.controller.signal.aborted) renderResult(completed);
+      } catch (error) {
+        if (activeWorkflow === workflow) setError(error.message || "Unexpected error.", "market");
+      } finally {
+        finishWorkflow(workflow, "Analyze");
+      }
+    }
+
+    async function runMarketFollowUp(queryText) {
+      if (activeWorkflow || typeof queryText !== "string" || !queryText.trim() || queryText.length > 1000) return;
+      const label = activeTicker ? activeTicker + " · " + queryText : queryText;
+      await runMarketWorkflow({label, customText: queryText});
+    }
+
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
+      if (activeWorkflow) return;
       const isFilings = modeInput?.value === "filings_qa";
       const mode = isFilings ? "filings_qa" : "market";
       const ticker = isFilings ? null : parseTicker(tickerInput.value);
@@ -1576,39 +2167,38 @@
         return;
       }
 
+      if (!isFilings) {
+        tickerInput.value = ticker;
+        await runMarketWorkflow({ label: ticker, ticker });
+        return;
+      }
+
       let filings = null;
       try {
-        if (isFilings) filings = readFilingsQuestion();
+        filings = readFilingsQuestion();
       } catch (error) {
         setError(error.message, mode);
         return;
       }
 
-      if (!isFilings) tickerInput.value = ticker;
-      analyzeButton.disabled = true;
-      if (modeInput) modeInput.disabled = true;
-      analyzeButton.textContent = isFilings ? "Querying SEC..." : "Analyzing...";
-      if (isFilings) {
-        output.className = "loading-state";
-        output.textContent = "Searching verified SEC filings for literal evidence...";
-      } else {
-        setLoading(ticker);
-      }
+      const workflow = beginWorkflow("Querying SEC...");
+      output.className = "loading-state";
+      output.textContent = "Searching verified SEC filings for literal evidence...";
 
       try {
-        const created = await createTask(ticker, filings);
+        const created = await createTask(null, filings, null, workflow);
+        if (activeWorkflow !== workflow) return;
+        if (workflow.controller.signal.aborted) throw new Error("Task deadline exceeded.");
         const taskId = created.id || created.task_id;
         if (!taskId) {
           throw new Error("Backend did not return a task id.");
         }
-        const completed = await pollTask(taskId);
-        renderResult(completed);
+        const completed = await pollTask(taskId, workflow);
+        if (activeWorkflow === workflow && !workflow.controller.signal.aborted) renderResult(completed);
       } catch (error) {
-        setError(error.message || "Unexpected error.", mode);
+        if (activeWorkflow === workflow) setError(error.message || "Unexpected error.", mode);
       } finally {
-        analyzeButton.disabled = false;
-        if (modeInput) modeInput.disabled = false;
-        analyzeButton.textContent = isFilings ? "Query SEC" : "Analyze";
+        finishWorkflow(workflow, "Query SEC");
       }
     });
   </script>
