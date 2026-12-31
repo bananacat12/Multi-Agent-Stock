@@ -1323,6 +1323,61 @@
       output.replaceChildren(result);
     }
 
+    function formatSynthesisBullet(bullet, agents) {
+      const match = bullet.match(/^(price_agent|news_agent|reddit_sentiment_agent):\s*(.*)$/);
+      if (!match) {
+        return escapeHtml(bullet);
+      }
+      const agentName = match[1];
+      const fallbackText = match[2];
+      const labels = {
+        price_agent: "Price & Technicals",
+        news_agent: "Financial News",
+        reddit_sentiment_agent: "Market Sentiment"
+      };
+      const label = labels[agentName];
+      const agentResult = agents[agentName];
+      const toolData = getToolData(agentResult);
+
+      if (agentName === "price_agent" && agentResult?.status === "success") {
+        const snapshot = toolData.snapshot || {};
+        const technicals = toolData.technicals || {};
+        if (Number.isFinite(Number(snapshot.price))) {
+          const ticker = snapshot.symbol || toolData.symbol || "";
+          const priceStr = `${formatNumber(snapshot.price)} ${snapshot.currency || "USD"}`.trim();
+          const changeStr = Number.isFinite(Number(snapshot.change_percent))
+            ? ` (${formatSigned(snapshot.change_percent)}%)`
+            : "";
+          const dateStr = snapshot.timestamp ? ` on ${snapshot.timestamp}` : "";
+          const trendStr = technicals.trend_hint ? ` — ${technicals.trend_hint}` : "";
+          return `<strong>${label}:</strong> ${escapeHtml(`${ticker ? ticker + " " : ""}closed at ${priceStr}${changeStr}${dateStr}${trendStr}.`)}`;
+        }
+      }
+
+      if (agentName === "news_agent" && agentResult?.status === "success") {
+        const articles = Array.isArray(toolData.articles) ? toolData.articles : [];
+        const count = Number.isFinite(Number(toolData.count)) ? toolData.count : articles.length;
+        const lead = articles[0]?.title ? `, led by "${articles[0].title}"` : "";
+        const noun = count === 1 ? "article" : "articles";
+        return `<strong>${label}:</strong> ${escapeHtml(`${count} recent ${noun} indexed${lead}.`)}`;
+      }
+
+      if (agentName === "reddit_sentiment_agent" && agentResult?.status === "success") {
+        if (Number.isFinite(Number(toolData.mean_score))) {
+          const mean = Number(toolData.mean_score);
+          const tone = mean > 0.05 ? "Bullish" : (mean < -0.05 ? "Bearish" : "Neutral");
+          const pos = Number(toolData.pos) || 0;
+          const neu = Number(toolData.neu) || 0;
+          const neg = Number(toolData.neg) || 0;
+          const total = pos + neu + neg;
+          const sourceHint = toolData.source === "yahoo_news_fallback" ? "; Yahoo Finance fallback" : "";
+          return `<strong>${label}:</strong> ${escapeHtml(`${tone} tone (${formatSigned(mean, 2)} across ${total} items: ${pos} positive, ${neu} neutral, ${neg} negative${sourceHint}).`)}`;
+        }
+      }
+
+      return `<strong>${label}:</strong> ${escapeHtml(fallbackText)}`;
+    }
+
     function renderResult(task) {
       const data = getArtifactData(task);
       if (data.synthesis?.mode === "filings_qa") {
@@ -1332,6 +1387,11 @@
       const price = getAgentResult(data, "price_agent");
       const news = getAgentResult(data, "news_agent");
       const sentiment = getAgentResult(data, "reddit_sentiment_agent");
+      const agents = {
+        price_agent: price,
+        news_agent: news,
+        reddit_sentiment_agent: sentiment
+      };
       const reply = data.reply || "No final synthesis returned.";
       const parsed = parseReply(reply, data);
       const taskId = data.task_id || task.id || "n/a";
@@ -1343,7 +1403,7 @@
       if (parsed.bullets.length) {
         synthesisContent = `
           <ul class="summary-bullets">
-            ${parsed.bullets.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}
+            ${parsed.bullets.map((item) => `<li>${formatSynthesisBullet(item, agents)}</li>`).join("")}
           </ul>
           ${parsed.notes.length ? `<p class="summary-note">${escapeHtml(parsed.notes.join(" "))}</p>` : ""}
         `;
