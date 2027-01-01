@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .contracts import AgentRequest, AgentResponse
+from .resilience import sanitize_telemetry
 from ..db.worker import run_db
 from ..memory.store import save_agent_trace
 from ..observability.tracing import log_agent_event
@@ -75,7 +76,15 @@ class AgentExecutor:
         started = time.perf_counter()
         agent_name = request.agent_name
         if not self.breaker.allow(agent_name):
-            response = self._response(request, "error", {}, "Circuit breaker is open.", started)
+            breaker_data = {
+                "telemetry": sanitize_telemetry({
+                    "provider_used": "none",
+                    "cache_hit": False,
+                    "fallback_reason": "circuit_open",
+                    "data_age": None,
+                })
+            }
+            response = self._response(request, "error", breaker_data, "Circuit breaker is open.", started)
             await self._record_trace(request, response)
             return response
 
@@ -94,7 +103,12 @@ class AgentExecutor:
                     # Providers can fail without raising. Do not retry a structured error
                     # or expose provider messages that might include credentials.
                     self.breaker.record_failure(agent_name)
-                    response = self._response(request, "error", {}, "Tool unavailable", started)
+                    error_data = (
+                        {"telemetry": sanitize_telemetry(data.get("telemetry"))}
+                        if isinstance(data, dict) and "telemetry" in data
+                        else {}
+                    )
+                    response = self._response(request, "error", error_data, "Tool unavailable", started)
                 else:
                     self.breaker.record_success(agent_name)
                     response = self._response(request, status, data, None, started)
@@ -149,12 +163,18 @@ class AgentExecutor:
         )
 
     async def _record_trace(self, request: AgentRequest, response: AgentResponse) -> None:
+        extra = (
+            sanitize_telemetry(response.data.get("telemetry"))
+            if isinstance(response.data, dict) and "telemetry" in response.data
+            else None
+        )
         log_agent_event(
             request.trace_id,
             request.task_id,
             request.agent_name,
             response.status,
             response.latency_ms,
+            extra=extra,
         )
         try:
             await run_db(save_agent_trace, request, response)

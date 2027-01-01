@@ -5,12 +5,16 @@ import re
 import time
 from typing import Any, Dict, List
 
-from cachetools import TTLCache, cached
-
 from ..orchestration.contracts import model_to_dict, normalize_tool_result
+from ..orchestration.resilience import (
+    ResilientCache,
+    make_cache_key,
+    provider_breaker,
+    set_last_telemetry,
+)
 from ..security.http_client import safe_get, safe_post
 
-sentiment_cache = TTLCache(maxsize=100, ttl=300)
+sentiment_cache = ResilientCache(maxsize=100, success_ttl_s=300.0, error_ttl_s=20.0)
 
 RD_TIMEOUT = int(os.getenv("RD_TIMEOUT", "10"))
 SENTI_TIMEOUT = int(os.getenv("SENTI_TIMEOUT", "10"))
@@ -208,7 +212,6 @@ def _score_local(texts: List[str]) -> List[Dict[str, Any]]:
     return rows
 
 
-@cached(cache=sentiment_cache)
 def reddit_social_sentiment(
     query: str,
     max_items: int = 60,
@@ -219,77 +222,139 @@ def reddit_social_sentiment(
     """Collect Reddit posts (with Yahoo Finance headline fallback) and score sentiment."""
     clean_query = (query or "").strip().upper()
     if not clean_query or clean_query == "UNKNOWN":
+        set_last_telemetry("reddit_sentiment_agent", {
+            "provider_used": "none",
+            "cache_hit": False,
+            "fallback_reason": "invalid_input",
+            "data_age": None,
+        })
         return model_to_dict(normalize_tool_result({"status": "error", "error_message": "Missing query."}))
 
     item_count = max(1, min(int(max_items or 60), 60))
-    source = "reddit"
-    source_note: str | None = None
-    texts = _fetch_reddit(clean_query, item_count)
-    if not texts:
-        texts = _fetch_yahoo_news_titles(clean_query, item_count)
-        if texts:
-            source = "yahoo_news_fallback"
-            source_note = "Reddit unavailable; scored from Yahoo Finance headlines."
-
-    if not texts:
-        return model_to_dict(
-            normalize_tool_result(
-                {
-                    "status": "error",
-                    "error_message": "No matching Reddit posts were found.",
-                    "data": {"source": "reddit", "total": 0},
-                }
-            )
-        )
-
     sentim_endpoint = (endpoint or SENTI_ENDPOINT).strip()
-    if not sentim_endpoint:
-        local_rows = _score_local(texts[:item_count])
-        note = source_note or "Scored with built-in financial lexicon."
-        return _summary_payload("success", clean_query, local_rows, len(local_rows), 0, [], note, source=source)
+    cache_key = make_cache_key(
+        "sentiment",
+        clean_query,
+        {
+            "max_items": item_count,
+            "endpoint_set": bool(sentim_endpoint),
+            "min_success": int(min_success or 0),
+            "degraded_mode": bool(degraded_mode),
+        },
+    )
 
-    results: List[Dict[str, Any]] = []
-    errors: List[str] = []
-    consecutive_errors = 0
+    def _load() -> tuple[Dict[str, Any], Dict[str, Any], bool]:
+        source = "reddit"
+        source_note: str | None = None
+        fallback_reason: str | None = None
+        texts: List[str] = []
 
-    for index, text in enumerate(texts[:item_count]):
-        try:
-            result = _sentim(text, sentim_endpoint)
-            results.append({"text": text, "label": result["label"], "score": result["score"]})
-            consecutive_errors = 0
-        except Exception:
-            errors.append("sentiment_provider_error")
-            results.append({"text": text, "label": "neutral", "score": 0.0, "error": "sentiment_provider_error"})
-            consecutive_errors += 1
-            if degraded_mode and consecutive_errors >= 3:
-                break
-        if index + 1 < len(texts) and SENTI_SLEEP_MS > 0:
-            time.sleep(SENTI_SLEEP_MS / 1000.0)
+        if not provider_breaker.allow("reddit"):
+            fallback_reason = "reddit_circuit_open"
+        else:
+            texts = _fetch_reddit(clean_query, item_count)
+            if texts:
+                provider_breaker.record_success("reddit")
+            else:
+                provider_breaker.record_failure("reddit")
+                fallback_reason = "reddit_unavailable"
 
-    valid = [result for result in results if "error" not in result]
-    minimum_success = int(min_success or 0) or MIN_SUCCESS
-
-    if len(valid) < minimum_success:
-        if not degraded_mode:
-            return model_to_dict(
-                normalize_tool_result(
-                    {
-                        "status": "error",
-                        "error_message": f"Not enough valid sentiment samples (ok={len(valid)} < min={minimum_success}).",
-                        "data": {
-                            "source": source,
-                            "total": len(results),
-                            "success_count": len(valid),
-                            "failed_count": len(results) - len(valid),
-                        },
-                    }
+        if not texts:
+            if not provider_breaker.allow("yahoo_news"):
+                return (
+                    model_to_dict(
+                        normalize_tool_result(
+                            {
+                                "status": "error",
+                                "error_message": "No matching Reddit posts were found.",
+                                "data": {"source": "reddit", "total": 0},
+                            }
+                        )
+                    ),
+                    {"provider_used": "none", "fallback_reason": "yahoo_news_circuit_open"},
+                    False,
                 )
-            )
-        fallback = _score_local(texts[:item_count])
-        note = f"{source_note} Used rule-based fallback." if source_note else "Used rule-based fallback."
-        return _summary_payload("partial", clean_query, fallback, 0, len(results), errors, note, source=source)
+            texts = _fetch_yahoo_news_titles(clean_query, item_count)
+            if texts:
+                provider_breaker.record_success("yahoo_news")
+                source = "yahoo_news_fallback"
+                source_note = "Reddit unavailable; scored from Yahoo Finance headlines."
+            else:
+                provider_breaker.record_failure("yahoo_news")
 
-    return _summary_payload("success", clean_query, valid, len(valid), len(results) - len(valid), errors, source_note, source=source)
+        if not texts:
+            return (
+                model_to_dict(
+                    normalize_tool_result(
+                        {
+                            "status": "error",
+                            "error_message": "No matching Reddit posts were found.",
+                            "data": {"source": "reddit", "total": 0},
+                        }
+                    )
+                ),
+                {"provider_used": "none", "fallback_reason": fallback_reason or "reddit_unavailable"},
+                True,
+            )
+
+        if not sentim_endpoint:
+            local_rows = _score_local(texts[:item_count])
+            note = source_note or "Scored with built-in financial lexicon."
+            payload = _summary_payload("success", clean_query, local_rows, len(local_rows), 0, [], note, source=source)
+            return payload, {"provider_used": source, "fallback_reason": fallback_reason}, False
+
+        results: List[Dict[str, Any]] = []
+        errors: List[str] = []
+        consecutive_errors = 0
+
+        for index, text in enumerate(texts[:item_count]):
+            try:
+                result = _sentim(text, sentim_endpoint)
+                results.append({"text": text, "label": result["label"], "score": result["score"]})
+                consecutive_errors = 0
+            except Exception:
+                errors.append("sentiment_provider_error")
+                results.append({"text": text, "label": "neutral", "score": 0.0, "error": "sentiment_provider_error"})
+                consecutive_errors += 1
+                if degraded_mode and consecutive_errors >= 3:
+                    break
+            if index + 1 < len(texts) and SENTI_SLEEP_MS > 0:
+                time.sleep(SENTI_SLEEP_MS / 1000.0)
+
+        valid = [result for result in results if "error" not in result]
+        minimum_success = int(min_success or 0) or MIN_SUCCESS
+
+        if len(valid) < minimum_success:
+            if not degraded_mode:
+                return (
+                    model_to_dict(
+                        normalize_tool_result(
+                            {
+                                "status": "error",
+                                "error_message": f"Not enough valid sentiment samples (ok={len(valid)} < min={minimum_success}).",
+                                "data": {
+                                    "source": source,
+                                    "total": len(results),
+                                    "success_count": len(valid),
+                                    "failed_count": len(results) - len(valid),
+                                },
+                            }
+                        )
+                    ),
+                    {"provider_used": "none", "fallback_reason": "sentim_fallback_lexicon"},
+                    True,
+                )
+            fallback = _score_local(texts[:item_count])
+            note = f"{source_note} Used rule-based fallback." if source_note else "Used rule-based fallback."
+            payload = _summary_payload("partial", clean_query, fallback, 0, len(results), errors, note, source=source)
+            return payload, {"provider_used": "local_lexicon", "fallback_reason": "sentim_fallback_lexicon"}, False
+
+        payload = _summary_payload("success", clean_query, valid, len(valid), len(results) - len(valid), errors, source_note, source=source)
+        return payload, {"provider_used": "sentim", "fallback_reason": fallback_reason}, False
+
+    result, telemetry = sentiment_cache.get_or_load(cache_key, _load)
+    set_last_telemetry("reddit_sentiment_agent", telemetry)
+    return result
 
 
 def _summary_payload(

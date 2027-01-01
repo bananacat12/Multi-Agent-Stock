@@ -23,6 +23,7 @@ from .orchestration.contracts import AgentResponse, TaskRecord, model_to_dict
 from .orchestration.executor import AgentExecutor, market_breaker
 from .orchestration.filings_request import FilingsError, task_mode, validate_filings_request
 from .orchestration.planner import build_plan, sanitize_user_text
+from .orchestration.resilience import pop_last_telemetry, sanitize_telemetry
 from .price.agent import create_price_agent
 from .price.tool import SUPPORTED_CURRENCIES, get_price
 from .security.http_client import safe_post, validate_destination
@@ -157,9 +158,15 @@ def _valid_sentiment(data: dict, status: str) -> bool:
             and _number(data.get("mean_score")) and -1 <= data["mean_score"] <= 1)
 
 
-def _tool_output(name: str, ticker: str, result: dict[str, Any]) -> dict[str, Any]:
+def _tool_output(
+    name: str,
+    ticker: str,
+    result: dict[str, Any],
+    telemetry: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Pass only useful, correctly bound source records to the renderer."""
-    failed = {"tool_result": {"status": "error", "data": {}}, "text": "unavailable"}
+    clean_telemetry = sanitize_telemetry(telemetry)
+    failed = {"tool_result": {"status": "error", "data": {}}, "text": "unavailable", "telemetry": clean_telemetry}
     if not isinstance(result, dict) or result.get("status") not in ("success", "partial"):
         return failed
     data = result.get("data")
@@ -192,26 +199,32 @@ def _tool_output(name: str, ticker: str, result: dict[str, Any]) -> dict[str, An
             status = "partial"
     # Do not retain transport errors alongside a successful or degraded payload.
     clean = {"status": status, "data": {k: v for k, v in data.items() if k not in ("error", "errors")}}
-    return {"tool_result": clean, "text": _summarize_tool_data(name, clean)}
+    return {"tool_result": clean, "text": _summarize_tool_data(name, clean), "telemetry": clean_telemetry}
 
 
 def _price_runner(payload: dict[str, Any]) -> dict[str, Any]:
+    pop_last_telemetry("price_agent")
     result = get_price(
         payload.get("symbol") or payload.get("ticker"),
         payload.get("period", "1mo"),
         payload.get("interval", "1d"),
     )
-    return _tool_output("price_agent", payload["ticker"], result)
+    telemetry = pop_last_telemetry("price_agent")
+    return _tool_output("price_agent", payload["ticker"], result, telemetry=telemetry)
 
 
 def _news_runner(payload: dict[str, Any]) -> dict[str, Any]:
+    pop_last_telemetry("news_agent")
     result = get_news(payload.get("keyword") or payload.get("ticker"), int(payload.get("days", 3)))
-    return _tool_output("news_agent", payload["ticker"], result)
+    telemetry = pop_last_telemetry("news_agent")
+    return _tool_output("news_agent", payload["ticker"], result, telemetry=telemetry)
 
 
 def _sentiment_runner(payload: dict[str, Any]) -> dict[str, Any]:
+    pop_last_telemetry("reddit_sentiment_agent")
     result = reddit_social_sentiment(payload.get("query") or payload.get("ticker"), int(payload.get("max_items", 60)))
-    return _tool_output("reddit_sentiment_agent", payload["ticker"], result)
+    telemetry = pop_last_telemetry("reddit_sentiment_agent")
+    return _tool_output("reddit_sentiment_agent", payload["ticker"], result, telemetry=telemetry)
 
 
 def _create_agent_map() -> dict[str, Any]:

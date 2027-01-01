@@ -715,6 +715,42 @@
       flex-wrap: wrap;
     }
 
+    .summary-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .export-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 4px 10px;
+      background: var(--surface);
+      color: var(--text-secondary);
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+    }
+
+    .export-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--link-bg);
+    }
+
+    .filings-actions {
+      display: flex;
+      justify-content: flex-end;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+
     .summary-card h2 {
       margin: 0;
       color: var(--text);
@@ -1729,6 +1765,262 @@
       return typeof value === "string" && value === value.trim() && filing.test(value) ? value : null;
     }
 
+    function safeHttpUrl(value) {
+      if (typeof value !== "string" || value !== value.trim()) return null;
+      return /^https?:\/\/[^\s<>()]+$/i.test(value) ? value : null;
+    }
+
+    function sanitizeMarkdownLinkText(value) {
+      return String(value ?? "")
+        .replace(/[\r\n]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/([\[\]()])/g, "\\$1");
+    }
+
+    function sanitizeFilenamePart(value) {
+      const cleaned = String(value ?? "")
+        .trim()
+        .replace(/[^A-Za-z0-9._-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 32);
+      return cleaned || "report";
+    }
+
+    function resolveExportData(taskOrData) {
+      if (!taskOrData || typeof taskOrData !== "object") return {};
+      if (Array.isArray(taskOrData.artifacts) || taskOrData.output) {
+        return getArtifactData(taskOrData);
+      }
+      return taskOrData;
+    }
+
+    function exportFilename(taskOrData, now = new Date()) {
+      const data = resolveExportData(taskOrData);
+      const day = now instanceof Date && !Number.isNaN(now.valueOf())
+        ? now.toISOString().slice(0, 10)
+        : "report";
+      if (data.synthesis?.mode === "filings_qa") {
+        const filings = data.data?.filings || {};
+        const ticker = filings.filters_applied?.ticker || filings.citations?.[0]?.ticker || "sec";
+        return `sec-filings-${sanitizeFilenamePart(ticker)}-${day}.md`;
+      }
+      const priceData = getToolData(getAgentResult(data, "price_agent"));
+      const ticker = validatedTicker(data.resolved_ticker) || validatedTicker(priceData.symbol) || "market";
+      return `stock-analysis-${sanitizeFilenamePart(ticker)}-${day}.md`;
+    }
+
+    function buildMarketMarkdown(taskOrData, now = new Date()) {
+      const data = resolveExportData(taskOrData);
+      const price = getAgentResult(data, "price_agent");
+      const news = getAgentResult(data, "news_agent");
+      const sentiment = getAgentResult(data, "reddit_sentiment_agent");
+      const priceData = getToolData(price);
+      const newsData = getToolData(news);
+      const sentimentData = getToolData(sentiment);
+      const ticker = validatedTicker(data.resolved_ticker) || validatedTicker(priceData.symbol) || "Unknown";
+      const parsed = parseReply(data.reply || "No final synthesis returned.", data);
+      const synthesisMeta = [data.synthesis?.mode, data.synthesis?.reason].filter(Boolean).join(" / ") || "n/a";
+      const taskId = data.task_id || taskOrData?.id || "n/a";
+      const traceId = data.trace_id || taskOrData?.metadata?.trace_id || "n/a";
+      const toolStatus = data.status || taskOrData?.status || "n/a";
+      const generatedAt = now instanceof Date && !Number.isNaN(now.valueOf()) ? now.toISOString() : "n/a";
+
+      const lines = [
+        `# Stock Analysis Report — ${ticker}`,
+        "",
+        `- **Verdict:** ${parsed.verdict || "n/a"}`,
+        `- **Status:** ${toolStatus}`,
+        `- **Synthesis:** ${synthesisMeta}`,
+        `- **Task ID:** ${taskId}`,
+        `- **Trace ID:** ${traceId}`,
+        `- **Exported At (UTC):** ${generatedAt}`,
+        "",
+        "## Executive Synthesis",
+        ""
+      ];
+
+      if (parsed.bullets.length) {
+        for (const bullet of parsed.bullets) {
+          lines.push(`- ${bullet}`);
+        }
+        if (parsed.notes.length) {
+          lines.push("", parsed.notes.join(" "));
+        }
+      } else {
+        lines.push(parsed.notes.join(" ") || parsed.raw);
+      }
+
+      lines.push("", "## Price & Technicals", "");
+      const snapshot = priceData.snapshot || {};
+      const technicals = priceData.technicals || {};
+      lines.push(`- **Agent Status:** ${price ? price.status : "missing"}`);
+      if (Number.isFinite(Number(snapshot.price))) {
+        lines.push(`- **Price:** ${formatNumber(snapshot.price)} ${snapshot.currency || "USD"} (${formatSigned(snapshot.change_percent)}%)`);
+        if (snapshot.timestamp) lines.push(`- **As Of:** ${snapshot.timestamp}`);
+        lines.push(`- **EMA 20 / EMA 50:** ${formatNumber(technicals.ema20)} / ${formatNumber(technicals.ema50)}`);
+        lines.push(`- **RSI (14):** ${formatNumber(technicals.rsi14)}`);
+        if (technicals.trend_hint) lines.push(`- **Trend Hint:** ${technicals.trend_hint}`);
+        if (Array.isArray(priceData.series) && priceData.series.length >= 2) {
+          const first = priceData.series[0]?.date || "";
+          const last = priceData.series[priceData.series.length - 1]?.date || "";
+          if (first && last) {
+            lines.push(`- **Chart Window:** ${first} to ${last} (${priceData.series.length} trading days)`);
+          }
+        }
+      } else {
+        lines.push(`- **Details:** ${price?.error || price?.data?.text || "No price agent result available."}`);
+      }
+
+      lines.push("", "## Financial News", "");
+      const articles = Array.isArray(newsData.articles) ? newsData.articles.slice(0, 5) : [];
+      const totalCount = Number.isFinite(Number(newsData.count)) ? newsData.count : articles.length;
+      lines.push(`- **Agent Status:** ${news ? news.status : "missing"}`);
+      lines.push(`- **Articles Indexed:** ${totalCount}`);
+      if (articles.length) {
+        for (const article of articles) {
+          const title = sanitizeMarkdownLinkText(article.title || "Untitled article");
+          const url = safeHttpUrl(article.url);
+          const source = String(article.source || "Unknown source").replace(/[\r\n]+/g, " ").trim();
+          const published = article.publishedAt || "No timestamp";
+          const linkPart = url ? `[${title}](${url})` : title;
+          lines.push(`- ${linkPart} — ${source} (${published})`);
+        }
+      } else {
+        lines.push(`- **Details:** ${news?.error || news?.data?.text || "No article details returned."}`);
+      }
+
+      lines.push("", "## Market Sentiment", "");
+      lines.push(`- **Agent Status:** ${sentiment ? sentiment.status : "missing"}`);
+      if (Number.isFinite(Number(sentimentData.mean_score))) {
+        lines.push(`- **Mean Score:** ${formatSigned(sentimentData.mean_score, 2)}`);
+        lines.push(`- **Distribution:** Positive ${sentimentData.pos ?? 0} · Neutral ${sentimentData.neu ?? 0} · Negative ${sentimentData.neg ?? 0}`);
+        if (sentimentData.source) lines.push(`- **Source:** ${sentimentData.source}`);
+        if (sentimentData.note) lines.push(`- **Note:** ${String(sentimentData.note).replace(/[\r\n]+/g, " ").trim()}`);
+      } else {
+        lines.push(`- **Details:** ${sentiment?.error || sentiment?.data?.text || "No sentiment agent result available."}`);
+      }
+
+      const telemetryRows = [price, news, sentiment]
+        .filter((row) => row && row.data && typeof row.data.telemetry === "object" && row.data.telemetry !== null);
+      if (telemetryRows.length) {
+        lines.push("", "## Provider Provenance", "");
+        for (const row of telemetryRows) {
+          const tel = row.data.telemetry;
+          const parts = [
+            `provider=${tel.provider_used || "none"}`,
+            `cache_hit=${Boolean(tel.cache_hit)}`,
+          ];
+          if (tel.fallback_reason) parts.push(`fallback_reason=${tel.fallback_reason}`);
+          if (typeof tel.data_age === "number" && Number.isFinite(tel.data_age)) {
+            parts.push(`data_age=${tel.data_age.toFixed(1)}s`);
+          }
+          lines.push(`- **${row.agent_name}:** ${parts.join(", ")}`);
+        }
+      }
+
+      lines.push("", "---", "", "> Not financial advice. Exported strictly from verified public task output.");
+      return lines.join("\n") + "\n";
+    }
+
+    function buildFilingsMarkdown(taskOrData, now = new Date()) {
+      const data = resolveExportData(taskOrData);
+      const filings = data.data?.filings;
+      if (data.status === "failed" || filings?.schema_version !== "filings-v1") {
+        return "";
+      }
+      const headings = {
+        answered: "SEC Filings Answer",
+        refused: "Insufficient Filing Evidence",
+        clarify: "Clarification Needed"
+      };
+      const heading = headings[filings.status] || "SEC Filings Answer";
+      const taskId = data.task_id || taskOrData?.id || "n/a";
+      const traceId = data.trace_id || taskOrData?.metadata?.trace_id || "n/a";
+      const generatedAt = now instanceof Date && !Number.isNaN(now.valueOf()) ? now.toISOString() : "n/a";
+      const filters = filings.filters_applied || {};
+
+      const lines = [
+        `# ${heading}`,
+        "",
+        `- **Status:** ${filings.status || "n/a"}`,
+        `- **Schema:** ${filings.schema_version}`,
+        `- **Snapshot ID:** ${filings.snapshot_id || "n/a"}`,
+        `- **Task ID:** ${taskId}`,
+        `- **Trace ID:** ${traceId}`,
+        `- **Exported At (UTC):** ${generatedAt}`
+      ];
+
+      if (filters.ticker) lines.push(`- **Ticker Filter:** ${filters.ticker}`);
+      if (filters.form) lines.push(`- **Form Filter:** ${filters.form}`);
+      if (filters.period) lines.push(`- **Fiscal Period:** ${filters.period}`);
+      if (Array.isArray(filters.periods) && filters.periods.length) {
+        lines.push(`- **Comparison Periods:** ${filters.periods.join(" vs ")}`);
+      }
+      if (filters.as_of) {
+        lines.push(`- **Filing Cutoff:** ${filters.as_of_operator || "<="} ${filters.as_of}`);
+      }
+
+      lines.push("", "## Answer", "", String(data.reply || "").trim());
+
+      const citations = Array.isArray(filings.citations) ? filings.citations : [];
+      if (citations.length) {
+        lines.push("", "## Verified Citations");
+        for (const citation of citations) {
+          const title = [citation.ref_id, citation.ticker, citation.form, citation.fiscal_period]
+            .filter(Boolean)
+            .join(" · ");
+          lines.push("", `### ${title || "Citation"}`);
+          lines.push(`- **Period End:** ${citation.period_end || "n/a"} · **Filed:** ${citation.filing_date || "n/a"}`);
+          if (citation.section) lines.push(`- **Section:** ${citation.section}`);
+          if (typeof citation.quote === "string" && citation.quote.length) {
+            lines.push("");
+            for (const quoteLine of citation.quote.split(/\r?\n/)) {
+              lines.push(`> ${quoteLine}`);
+            }
+          }
+          const secUrl = safeSecUrl(citation.citation_url);
+          if (secUrl) {
+            lines.push("", `EDGAR Filing: ${secUrl}`);
+          }
+        }
+      }
+
+      lines.push("", "---", "", "> Not financial advice. Exported strictly from verified SEC filings evidence.");
+      return lines.join("\n") + "\n";
+    }
+
+    function buildExportMarkdown(taskOrData, now = new Date()) {
+      const data = resolveExportData(taskOrData);
+      if (data.synthesis?.mode === "filings_qa") {
+        return buildFilingsMarkdown(taskOrData, now);
+      }
+      return buildMarketMarkdown(taskOrData, now);
+    }
+
+    function downloadMarkdown(taskOrData) {
+      const markdown = buildExportMarkdown(taskOrData);
+      if (!markdown || typeof Blob !== "function" || typeof URL?.createObjectURL !== "function") {
+        return false;
+      }
+      const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      try {
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = exportFilename(taskOrData);
+        link.rel = "noopener noreferrer";
+        if (typeof link.click === "function") {
+          link.click();
+        }
+        return true;
+      } finally {
+        if (typeof URL.revokeObjectURL === "function") {
+          URL.revokeObjectURL(url);
+        }
+      }
+    }
+
     function renderFilings(data) {
       const filings = data.data?.filings;
       if (data.status === "failed" || filings?.schema_version !== "filings-v1") {
@@ -1768,6 +2060,13 @@
         }
         result.append(card);
       }
+      const actions = node("div", undefined, "filings-actions");
+      const exportBtn = node("button", "Export .md", "export-btn");
+      exportBtn.type = "button";
+      exportBtn.id = "exportFilingsMarkdownButton";
+      exportBtn.addEventListener("click", () => downloadMarkdown(data));
+      actions.append(exportBtn);
+      result.append(actions);
       output.className = "result";
       output.replaceChildren(result);
     }
@@ -1891,7 +2190,10 @@
               <h2>Executive Synthesis</h2>
               ${parsed.verdict ? `<span class="verdict-badge ${verdictBadgeClass(parsed.verdict)}">${escapeHtml(parsed.verdict)}</span>` : ""}
             </div>
-            <span class="tag ${statusTagClass(toolStatus)}">${escapeHtml(toolStatus)}</span>
+            <div class="summary-actions">
+              <button type="button" id="exportMarkdownButton" class="export-btn">Export .md</button>
+              <span class="tag ${statusTagClass(toolStatus)}">${escapeHtml(toolStatus)}</span>
+            </div>
           </div>
           ${synthesisContent}
           <div class="meta-strip">
@@ -1907,6 +2209,11 @@
           ${renderSentiment(sentiment)}
         </section>
       `;
+
+      const exportBtn = typeof document.getElementById === "function" ? document.getElementById("exportMarkdownButton") : null;
+      if (exportBtn && typeof exportBtn.addEventListener === "function") {
+        exportBtn.addEventListener("click", () => downloadMarkdown(task));
+      }
 
       const followupForm = typeof document.getElementById === "function" ? document.getElementById("followupForm") : null;
       if (followupForm && typeof followupForm.addEventListener === "function") {
